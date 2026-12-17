@@ -58,46 +58,19 @@ python -m experiments.summarize --out summary paper_protocol.csv
 
 ## 使用方法
 
-这份阶段包按课程 Fork 的根目录结构组织。第一次接入时，将其中的文件复制进本组 Fork，根目录 README 使用本页。若本组索引已经有新条目，只向 `public/methods/index.json` 追加 `group_a046_discretewm.json`。上游平台代码和依赖由 Fork 提供。
+Windows 用户先读 [零基础运行说明](docs/WINDOWS_QUICKSTART.md)。在仓库根目录分别运行 `start_backend.bat` 和 `start_frontend.bat`，保持这两个终端打开。已有后台服务时直接访问网页，无需重复启动。
 
-在 Fork 根目录打开两个终端。第一个终端启动 Python 服务。
+打开 http://127.0.0.1:5173/#/methods/group_a046_discretewm ，点「用样例试一试」→「开始处理」。默认水印 `10100101`；32 位示例 `00000000101001011111000011000011`。含水印 WAV 下载后，切换「提取已有水印」、重新选择下载的文件、匹配水印长度和步长后运行。支持 24 kHz、单声道、PCM16 WAV，最多 90 秒与 5 MiB；建议使用至少 3 秒清晰真人语音。过短或安静音频可能没有足够载体。
 
-```bash
-cd algorithms/group_a046_discretewm
-python -m venv .venv
-```
+结果中的 `valid` 和 `verified_watermark` 表示载荷校验状态；未知位用 `?`。噪声、MP3 和裁剪实验可能失败，页面和 JSON 会如实说明，详见 [Windows 实测](docs/WINDOWS_VALIDATION.md)。
 
-Windows PowerShell 执行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` 和 `.\.venv\Scripts\python.exe service.py`。Ubuntu 执行下列命令。
-
-```bash
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python service.py
-```
-
-第二个终端在 Fork 根目录执行以下命令。
-
-```bash
-corepack pnpm@10.12.4 install --frozen-lockfile
-corepack pnpm@10.12.4 run dev
-```
-
-打开终端提示的页面，在方法集合选择「语音离散量化水印」。点击「用样例试一试」，再点击「开始处理」，预期看到可播放可下载的水印 WAV 和 JSON 校验报告。默认水印为 `10100101`。要验证下载的文件，在运行模式中选择「提取已有水印」，上传下载的 WAV，使用同样的步长和长度后再次运行。
-
-| 参数或文件 | 约定 |
-| --- | --- |
-| `input_file` | 24 kHz、单声道、16 位 PCM WAV，最多 90 秒及 5 MiB。短音频应留足连续发声，建议 3 秒以上 |
-| `operation` | `embed_extract` 输出水印音频和校验报告，`extract` 仅输出报告 |
-| `watermark` | 8 或 32 位二进制字符串，默认 `10100101`。嵌入模式按字符串长度处理 |
-| `bit_length` | 仅提取模式使用，默认 8，应与实际嵌入长度一致 |
-| `strength` | 量化步长，默认 0.28，有效范围 0.20 至 0.85。嵌入和提取应一致 |
-| `watermarked.wav` | 通过本次重新读取校验的 24 kHz 单声道 PCM16 输出 |
-| `report.json` | `watermark` 是恢复位串，不确定位置用 `?`。读取 `valid` 和 `verified_watermark` 判断基线载荷是否通过 CRC 等校验 |
-
-可用 FFmpeg 将自有音频转为约定格式。
+已有音频可用 FFmpeg 转换：
 
 ```bash
 ffmpeg -i my_audio.m4a -ac 1 -ar 24000 -c:a pcm_s16le input.wav
 ```
+
+Linux 环境启动与可选容器配置见 [部署说明](docs/stage3/DEPLOYMENT.md)；本次未执行云部署。
 
 ## 离线命令与 Python 接口
 
