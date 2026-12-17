@@ -1,0 +1,165 @@
+{
+  "schema_version": "1.0",
+  "id": "group_a046_discretewm",
+  "title": "语音离散量化水印",
+  "english": "Speech Watermarking with Discrete Quantization",
+  "category": "内容水印",
+  "summary": "嵌入或提取语音水印，试听失真前后的实际输出并查看恢复结果。",
+  "description": "A046 组以 Ji 等人在 AAAI 2025 发表的 DiscreteWM 为研究对象。本页面接入成员 B 实现的 DCT-QIM CPU 基线，在频带能量比的离散量化索引中编码水印。输入为 24 kHz、单声道、16 位 PCM WAV。较短、安静或频谱单一的音频可能没有足够载体。提取需使用相同量化步长和载荷长度，当前版本要求与嵌入时的音频起点对齐。",
+  "team": "A046",
+  "version": "0.3.0",
+  "runtime": "Python · CPU",
+  "inputs": [
+    {
+      "name": "input_file",
+      "label": "语音 WAV",
+      "kind": "audio",
+      "accept": [
+        "audio/wav",
+        "audio/wave",
+        "audio/x-wav"
+      ],
+      "required": true,
+      "max_mb": 5
+    }
+  ],
+  "parameters": [
+    {
+      "name": "operation",
+      "label": "运行模式",
+      "type": "select",
+      "default": "embed_extract",
+      "required": true,
+      "options": [
+        {
+          "value": "embed_extract",
+          "label": "嵌入水印并校验"
+        },
+        {
+          "value": "extract",
+          "label": "提取已有水印"
+        },
+        {
+          "value": "robustness",
+          "label": "嵌入并测试失真"
+        }
+      ]
+    },
+    {
+      "name": "watermark",
+      "label": "嵌入的水印",
+      "type": "text",
+      "default": "10100101",
+      "max_length": 32,
+      "help": "输入 8 位或 32 位 0/1。提取模式忽略此项。"
+    },
+    {
+      "name": "bit_length",
+      "label": "提取时的水印长度",
+      "type": "select",
+      "default": "8",
+      "required": true,
+      "options": [
+        {
+          "value": "8",
+          "label": "8 位"
+        },
+        {
+          "value": "32",
+          "label": "32 位"
+        }
+      ]
+    },
+    {
+      "name": "strength",
+      "label": "量化步长",
+      "type": "number",
+      "default": 0.28,
+      "min": 0.2,
+      "max": 0.85,
+      "step": 0.01,
+      "required": true,
+      "help": "提取时使用嵌入时的值。较大的步长可能增加失真。"
+    },
+    {
+      "name": "attack",
+      "label": "鲁棒性测试的失真",
+      "type": "select",
+      "default": "gaussian20",
+      "required": true,
+      "help": "仅在嵌入并测试失真模式使用。",
+      "options": [
+        {
+          "value": "gaussian20",
+          "label": "20 dB 白噪声"
+        },
+        {
+          "value": "gaussian",
+          "label": "20–40 dB 白噪声"
+        },
+        {
+          "value": "scale90",
+          "label": "幅度缩放至 90%"
+        },
+        {
+          "value": "resample_half",
+          "label": "采样率减半再恢复"
+        },
+        {
+          "value": "resample_double",
+          "label": "采样率加倍再恢复"
+        },
+        {
+          "value": "mp3_64",
+          "label": "64 kbps MP3"
+        },
+        {
+          "value": "median3",
+          "label": "3 点中值滤波"
+        },
+        {
+          "value": "lowpass5k",
+          "label": "5 kHz 低通"
+        },
+        {
+          "value": "echo",
+          "label": "100–300 ms 回声"
+        },
+        {
+          "value": "crop100ms",
+          "label": "开头裁剪 100 ms"
+        },
+        {
+          "value": "clean",
+          "label": "无失真"
+        }
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "title": "LibriSpeech 真人朗读",
+      "description": "使用《The Ashiel Mystery》的公开朗读片段，嵌入 10100101。浏览器可播放原音和实际输出。",
+      "input": {
+        "src": "samples/group_a046_discretewm/input.wav",
+        "kind": "audio",
+        "label": "原始语音"
+      },
+      "output": {
+        "src": "samples/group_a046_discretewm/watermarked.wav",
+        "kind": "audio",
+        "label": "含水印语音"
+      },
+      "parameters": {
+        "operation": "embed_extract",
+        "watermark": "10100101",
+        "bit_length": "8",
+        "strength": 0.28
+      }
+    }
+  ],
+  "adapter": {
+    "type": "http",
+    "endpoint": "http://127.0.0.1:8000/api/process"
+  }
+}
