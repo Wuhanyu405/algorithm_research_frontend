@@ -8,9 +8,9 @@
 - 成员 A：`feature/discretewm-model-A`（本次未修改）
 - 成员 B：`feature/baseline-system-B`
 
-在仓库根目录双击或从终端运行 `start_backend.bat`、`start_frontend.bat`，分别打开两个窗口；测试运行 `run_tests.bat`。后端 http://127.0.0.1:8000/healthz ，前端 http://127.0.0.1:5173 。PyCharm 打开本仓库目录，解释器选择仓库外的 `D:\Projects\A046_DiscreteWM.venv\Scripts\python.exe`。
+在仓库根目录双击或从终端运行 `start_backend.bat`、`start_frontend.bat`，分别打开两个窗口；测试运行 `run_tests.bat`。后端 http://127.0.0.1:8000/healthz ，前端 http://127.0.0.1:5173 。PyCharm 打开本仓库目录，解释器选择仓库外的 `<项目虚拟环境>\Scripts\python.exe`。
 
-脚本默认使用仓库相邻的 `A046_DiscreteWM.venv`；也可以设置 `A046_PYTHON` 指定解释器。前端使用 Node 22 LTS、pnpm 10.12.4 和原有 pnpm-lock.yaml；不生成 package-lock.json。首次安装基础 Python 依赖：`"D:\Projects\A046_DiscreteWM.venv\Scripts\python.exe" -m pip install -r algorithms/group_a046_discretewm/requirements.txt`。前端首次安装：`corepack pnpm@10.12.4 install --frozen-lockfile`。
+脚本默认使用仓库相邻的 `A046_DiscreteWM.venv`；也可以设置 `A046_PYTHON` 指定解释器。前端使用 Node 22 LTS、pnpm 10.12.4 和原有 pnpm-lock.yaml；不生成 package-lock.json。首次安装基础 Python 依赖：`"<项目虚拟环境>\Scripts\python.exe" -m pip install -r algorithms/group_a046_discretewm/requirements.txt`。前端首次安装：`corepack pnpm@10.12.4 install --frozen-lockfile`。
 
 原始数据仅保存在本地 data/（Git 忽略），公开仓库保留少量 public/samples 真人演示、来源许可及实验汇总。要重现实验数据，参见 prepare_libritts.py 和 prepare_official_libritts.py；文档中 data/ 和大型 CSV 的链接指向本地实验文件，未随 Git 提交。阶段包原样保存在仓库外 archives/ 和 staging-stage3/。
 
@@ -52,7 +52,7 @@ python -m experiments.summarize --out summary paper_protocol.csv
 
 - [阶段进度与实际结果](docs/A046_progress_stage2.md)
 - [Python 接口与成员 A 联调表](docs/stage2/interface.md)
-- [LibriTTS 语料清单](data/libritts/manifest.csv) · [来源及许可](data/libritts/ATTRIBUTION.md)
+- [LibriTTS 语料清单与校验值](docs/stage3/data-provenance/README.md) · [来源及许可](docs/libritts-attribution.md)
 - [真人语料逐条实验](docs/stage2/libritts_metrics.csv) · [失败明细](docs/stage2/libritts_failures.csv) · [第一阶段回归](docs/stage2/regression_stage1_028.csv)
 - [波形、频谱与比特图](docs/stage2/comparison.png) · [比特对照 CSV](docs/stage2/comparison.bits.csv)
 
@@ -71,6 +71,15 @@ ffmpeg -i my_audio.m4a -ac 1 -ar 24000 -c:a pcm_s16le input.wav
 ```
 
 Linux 环境启动与可选容器配置见 [部署说明](docs/stage3/DEPLOYMENT.md)；本次未执行云部署。
+
+| 参数 | 用途 |
+| --- | --- |
+| `operation` | 嵌入并校验、提取已有水印或嵌入并测试失真。 |
+| `watermark` / `bit_length` | 嵌入时输入 8 或 32 位二进制串。提取时选择相同长度。 |
+| `strength` | 量化步长 0.20–0.85，默认 0.28。提取时应与嵌入一致。 |
+| `attack` | 失真分析使用的条件，例如白噪声、64 kbps MP3 或裁剪。 |
+
+嵌入生成含水印 WAV 和 JSON。提取只生成 JSON。失真分析另有原始、失真后 WAV 和恢复指标。
 
 ## 离线命令与 Python 接口
 

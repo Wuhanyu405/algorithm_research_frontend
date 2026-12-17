@@ -2,7 +2,7 @@
 
 ## 1. 找到项目
 
-在资源管理器打开 `D:\Projects\A046_DiscreteWM\repository`。这是正式代码目录；上一级的 archives 是原始包，staging-stage3 是暂存副本，不用于启动。不要在 Anaconda base 安装项目依赖。
+在资源管理器打开 `本组 Fork 的本地克隆目录`。这是正式代码目录；上一级的 archives 是原始包，staging-stage3 是暂存副本，不用于启动。不要在 Anaconda base 安装项目依赖。
 
 ## 2. 检查服务是否已经运行
 
@@ -24,7 +24,7 @@
 
 ## 6. PyCharm
 
-打开 repository 文件夹。进入 Settings → Project → Python Interpreter → Add Interpreter → Existing，选择 `D:\Projects\A046_DiscreteWM.venv\Scripts\python.exe`。不要选择 base，不要另建项目内环境。运行 service.py 时工作目录选择 `repository\algorithms\group_a046_discretewm`，也可以直接用已验证的 bat 启动。
+打开 repository 文件夹。进入 Settings → Project → Python Interpreter → Add Interpreter → Existing，选择 `<项目虚拟环境>\Scripts\python.exe`。不要选择 base，不要另建项目内环境。运行 service.py 时工作目录选择 `repository\algorithms\group_a046_discretewm`，也可以直接用已验证的 bat 启动。
 
 IDE 的解释器选择需在界面确认；终端已验证该环境独立、基础依赖可导入。PyCharm 测试运行器的实测记录在仓库外 pycharm-interpreter-check.log。
 

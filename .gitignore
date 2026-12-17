@@ -142,3 +142,12 @@ LOCAL_INTEGRATION_REPORT.md
 /data/libritts/clips/6313/6313_66129_000055_000000.wav
 /data/libritts/clips/6313/6313_66129_000061_000000.wav
 /data/libritts/clips/6313/6313_66129_000069_000000.wav
+
+# Neural runtime and checkpoint files
+/envs/
+/neural-validation/
+/weights/
+*.pkl
+*.pickle
+*.bin
+*.gguf
