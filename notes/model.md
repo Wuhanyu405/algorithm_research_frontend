@@ -132,6 +132,115 @@ CVQ 固定验证的 logit 最小值仍为 0.1058，所以全部输出 1 是阈�
 
 原始权重的 128 个目标奇偶候选集中在两帧，并不表示普遍可嵌入；CVQ 权重的 768 个候选全部未产生目标重编码奇偶。该结果排除了“只要换一个更好的最近码字或继续训练 Manipulator 就能解决”的解释。当前没有依据采用全候选搜索作为工程修补，也不延长本轮 CVQ 训练。记录位于 `results/model/decoder_sensitivity_original/`、`results/model/decoder_sensitivity_cvq_reconstruction/`、`results/model/candidate_retention_original/`、`results/model/candidate_retention_cvq_reconstruction/` 和 `results/model/stage1_cvq_reconstruction_diagnostic/`。
 
+### 0.8 Decoder 最小可学习性实验
+
+新增 `diagnose_decoder_learnability.py`，直接实例化生产代码中的 `MaskedDecoder`，暂时排除真实音频、VQ Encoder、Localizer、Restorer 和 Manipulator。实验固定 128 个随机 Token 向量及对应的 201 维随机频谱模板，两者均不参与训练；每个序列的频谱帧完全由对应 Token 模板决定，只优化 Decoder 的 102,921 个参数。训练使用 24 帧、batch size 16、0.1—0.5 随机掩码、掩码帧 L1、Adam 和学习率 0.001，seed 为 42。
+
+固定验证批次有 16 条序列，每条掩码 7 帧，共 112 帧。除原 Token 输入外，还将 Token 统一替换为 `(token + 1) % 128`，分别计算掩码帧重建 L1、对 128 个固定模板的最近邻精确准确率及替换前后的频谱 L1 变化。预先设定的通过门槛是原 Token 与替换 Token 的最近模板准确率均不低于 95%。
+
+| 步数 | 原 Token 最近模板准确率 | 替换 Token 最近模板准确率 | 原 Token 掩码 L1 | 替换 Token 掩码 L1 | 替换频谱平均 L1 变化 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.8929%（1/112） | 0.0000%（0/112） | 0.930909 | 0.927961 | 0.278817 |
+| 300 | 62.5000%（70/112） | 52.6786%（59/112） | 0.667051 | 0.674376 | 0.460853 |
+| 500 | 96.4286%（108/112） | 88.3929%（99/112） | 0.565640 | 0.592333 | 0.596360 |
+| 700 | 100.0000%（112/112） | 98.2143%（110/112） | 0.483710 | 0.543569 | 0.705797 |
+| 1000 | 100.0000%（112/112） | 100.0000%（112/112） | 0.413986 | 0.477048 | 0.803998 |
+
+默认 300 步实验未通过预设门槛，但准确率和替换响应均持续上升，因此不能用该结果判定 Decoder 结构失败。保持模型、固定映射、学习率和门槛不变，独立从头补跑 1000 步后通过；其第 0 和 300 步结果与 300 步实验逐项一致，独立 JSON 核算也确认准确率计数和 `passed` 标记一致。
+
+该结果说明当前 Decoder 结构至少能够学习固定合成 Token—频谱映射，并在 Token 替换后改变输出。真实链路失败更可能涉及输入尺度、码本表示、数据量或训练配置，但这些仍只是后续排查方向，不能由合成实验直接确定原因。下一步应一次只改变一个真实模型变量，优先测量 `log1p` 频谱与 Token 嵌入的量级，而不是立即恢复完整训练或继续第二阶段。**本实验不是水印 BER、真实音频性能或论文级复现证据，也没有保存或修改正式权重。**
+
+复现命令：
+
+```powershell
+python -m discretewm_lite.diagnose_decoder_learnability `
+  --output results/model/decoder_learnability/summary.json `
+  --log results/model/decoder_learnability/train.jsonl `
+  --device cpu
+
+python -m discretewm_lite.diagnose_decoder_learnability `
+  --steps 1000 `
+  --output results/model/decoder_learnability/summary_1000.json `
+  --log results/model/decoder_learnability/train_1000.jsonl `
+  --device cpu
+```
+
+完整逐百步记录位于 `results/model/decoder_learnability/`。
+
+### 0.9 真实链路输入尺度只读诊断
+
+新增 `diagnose_input_scale.py`，分别读取原始 best 400 与原始目标 + CVQ best 250 权重，在 100 条训练音频和 12 条验证音频上测量真实输入。两组使用相同 seed 42 和 mask ratio 0.3，共覆盖 183,749 个训练帧及 24,183 个验证帧。模型保持 eval 模式，没有更新参数或保存权重。
+
+除 `log1p` 频谱、Encoder 特征和 Token 向量的均值、标准差、RMS、绝对均值及范围外，诊断还将 Decoder 第一层 `input_projection` 精确拆成 Token 与掩码频谱两个线性分量；偏置只计入合并结果，不计入任一分量。因此“投影 RMS 比”反映当前已训练权重下的实际输入贡献，而不只是原始张量的尺寸或量级。
+
+| 权重与数据 | 频谱 RMS | Token RMS | Token / 频谱 RMS | 量化 RMSE | Token 投影 RMS | 频谱投影 RMS | Token / 频谱投影 RMS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 原始 best 400 / train | 0.315268 | 0.052485 | 16.6476% | 0.084415 | 0.043961 | 0.187496 | 23.4463% |
+| 原始 best 400 / val | 0.292685 | 0.053176 | 18.1685% | 0.089297 | 0.044601 | 0.172055 | 25.9227% |
+| CVQ best 250 / train | 0.315268 | 0.097055 | 30.7850% | 0.044763 | 0.023362 | 0.188474 | 12.3954% |
+| CVQ best 250 / val | 0.292685 | 0.096775 | 33.0644% | 0.043339 | 0.023308 | 0.169505 | 13.7506% |
+
+原始权重的 Token RMS 明显低于频谱，且训练集量化 RMSE 高于 Token RMS；CVQ 提高 Token RMS 并降低量化误差，但其第一层 Token/频谱投影 RMS 比反而更低。验证集趋势一致。独立核算确认两组频谱统计完全相同、帧数与权重 SHA-256 匹配，表中投影比值与 JSON 原始统计一致。
+
+这些结果说明**原始 Token 量级不能直接代表其对 Decoder 的有效影响，训练后的投影权重必须一起考虑**。当前可以确认“Token 投影分量弱于频谱分量”这一现象，但不存在已验证的最优比例，也不能据此认定尺度失衡就是唯一根因；网络原则上可以通过学习权重适应不同输入尺度。下一步若继续排查，应先对既有权重做只读 Token 增益扫描，单次只改变一个增益系数，观察替换响应是否随之改变，再决定是否值得进行从头单变量训练。任何尺度调整都必须重新验证真实音频、BER 和音质。
+
+复现命令：
+
+```powershell
+python -m discretewm_lite.diagnose_input_scale `
+  --checkpoint checkpoints/stage1.pt `
+  --label original_best400 `
+  --output results/model/input_scale_original/summary.json `
+  --device cpu
+
+python -m discretewm_lite.diagnose_input_scale `
+  --checkpoint checkpoints/stage1_cvq_reconstruction_diagnostic/stage1.pt `
+  --label cvq_reconstruction_best250 `
+  --output results/model/input_scale_cvq_reconstruction/summary.json `
+  --device cpu
+```
+
+完整统计位于 `results/model/input_scale_original/` 和 `results/model/input_scale_cvq_reconstruction/`。
+
+### 0.10 Token 增益扫描与本轮排查收尾
+
+新增 `diagnose_token_gain.py`，对两组既有权重的所有 Decoder Token 向量分别乘以 1、2、4、8，Encoder 和全部参数保持不变。仍在第 0.7 节的 12 个固定验证帧上只掩码一帧；每档既检查最近反奇偶 Token，也遍历全部 64 个反奇偶候选，因此每档每组权重均执行 768 次候选直接解码／重编码。该实验是 necessary-condition 筛查，不把直接输出当作正式水印结果。
+
+| 权重 | 增益 | 最近候选直接精确 | 最近候选直接奇偶正确 | 有目标奇偶候选的帧 | 目标奇偶候选数 / 768 | 有联合候选的帧 | 平均替换频谱 L1 | 原 Token 平均重建 L1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 原始 best 400 | 1× | 0/12 | 2/12 | 2/12 | 128 | 1/12 | 0.010134 | 0.119073 |
+| 原始 best 400 | 2× | 0/12 | 2/12 | 2/12 | 128 | 1/12 | 0.018169 | 0.122608 |
+| 原始 best 400 | 4× | 0/12 | 2/12 | 2/12 | 128 | 1/12 | 0.033882 | 0.138297 |
+| 原始 best 400 | 8× | 0/12 | 1/12 | 2/12 | 67 | 1/12 | 0.066877 | 0.174848 |
+| CVQ best 250 | 1× | 0/12 | 0/12 | 0/12 | 0 | 0/12 | 0.000898 | 0.110264 |
+| CVQ best 250 | 2× | 0/12 | 0/12 | 0/12 | 0 | 0/12 | 0.001785 | 0.111214 |
+| CVQ best 250 | 4× | 0/12 | 0/12 | 0/12 | 0 | 0/12 | 0.003609 | 0.115895 |
+| CVQ best 250 | 8× | 0/12 | 0/12 | 0/12 | 0 | 0/12 | 0.007741 | 0.132335 |
+
+增大增益确实增强了替换前后的频谱响应，但没有产生可泛化的目标奇偶保留。原始权重的目标奇偶候选始终集中在同样 2/12 帧，最近候选精确重编码始终为 0/12；虽然重编码与 Restorer 的联合候选计数从 3 增至 13 后回落至 10，它们始终只来自同一帧，不能解释为 12 条样本上的普遍改善。8× 还使原 Token 重建误差明显增加。CVQ 在四档共 3,072 个候选中仍未产生任何目标重编码奇偶，Restorer 的局部正确不能替代这一必要条件。
+
+增益为 1× 的结果已与第 0.7 节既有敏感度及全候选 JSON 逐项交叉核对一致，帧数、候选数和权重 SHA-256 也已独立核算。由于 Decoder 直接输出的必要条件没有改善，本轮**不增加 Token 缩放配置、不保存增益权重、不启动单变量重训，也不继续进行第二阶段**。这不是“模型已修复”的结论，而是排除了简单输入增益作为当前工程修补的依据。
+
+至此，本轮 A 的代码级机制排查形成闭环：合成实验证明 Decoder 具备最小可学习性；真实链路的码字覆盖、候选保留、输入尺度和 Token 增益诊断均未得到有效水印链路。后续若追求有效性能，需要回到论文第一阶段目标，使用更充分且正式划分的数据重新训练和验证，而不是继续叠加局部工程修补。当前结果仍不能宣称论文级复现或有效正式权重。
+
+复现命令：
+
+```powershell
+python -m discretewm_lite.diagnose_token_gain `
+  --checkpoint checkpoints/stage1.pt `
+  --label original_best400 `
+  --output results/model/token_gain_original/summary.json `
+  --device cpu
+
+python -m discretewm_lite.diagnose_token_gain `
+  --checkpoint checkpoints/stage1_cvq_reconstruction_diagnostic/stage1.pt `
+  --label cvq_reconstruction_best250 `
+  --output results/model/token_gain_cvq_reconstruction/summary.json `
+  --device cpu
+```
+
+完整逐样本结果位于 `results/model/token_gain_original/` 和 `results/model/token_gain_cvq_reconstruction/`。
+
 ## 1. 当前交付边界
 
 | 分工项 | 当前产物 | 状态说明 |
