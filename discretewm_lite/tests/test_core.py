@@ -8,6 +8,10 @@ from discretewm_lite.config import ModelConfig
 from discretewm_lite.models.blocks import random_frame_mask
 from discretewm_lite.models.model import DiscreteWMLite
 from discretewm_lite.selection import manipulate_tokens, select_fixed_frames
+from discretewm_lite.train_stage1 import (
+    differentiable_token_cycle,
+    random_opposite_parity_tokens,
+)
 
 
 def tiny_config() -> ModelConfig:
@@ -79,6 +83,37 @@ class CoreModelTest(unittest.TestCase):
             changed = manipulate_tokens(model, token_ids, [0, 2, 4], "101", use_manipulator)
             self.assertEqual((changed[0, [0, 2, 4]] % 2).tolist(), [1, 0, 1])
             self.assertTrue(torch.equal(changed[0, [1, 3, 5]], token_ids[0, [1, 3, 5]]))
+
+    def test_training_manipulation_changes_only_masked_parity(self):
+        model = DiscreteWMLite(tiny_config())
+        token_ids = torch.tensor([[0, 1, 2, 3, 4, 5]])
+        mask = torch.tensor([[True, True, False, True, False, False]])
+        changed, flipped = random_opposite_parity_tokens(model, token_ids, mask, 1.0)
+        self.assertTrue(torch.equal(flipped, mask))
+        self.assertEqual((changed[mask] % 2).tolist(), [1, 0, 0])
+        self.assertTrue(torch.equal(changed[~mask], token_ids[~mask]))
+        unchanged, not_flipped = random_opposite_parity_tokens(
+            model, token_ids, mask, 0.0
+        )
+        self.assertTrue(torch.equal(unchanged, token_ids))
+        self.assertFalse(not_flipped.any())
+
+    def test_token_cycle_loss_is_differentiable(self):
+        model = DiscreteWMLite(tiny_config())
+        reconstructed = torch.randn(1, 6, model.config.num_frequencies, requires_grad=True)
+        token_ids = torch.tensor([[0, 1, 2, 3, 4, 5]])
+        mask = torch.tensor([[True, True, False, True, False, False]])
+        loss, accuracy = differentiable_token_cycle(
+            model, reconstructed, token_ids, mask, temperature=1.0
+        )
+        self.assertTrue(torch.isfinite(loss))
+        self.assertEqual(accuracy.shape, torch.Size([]))
+        loss.backward()
+        self.assertIsNotNone(reconstructed.grad)
+        self.assertGreater(reconstructed.grad.abs().sum().item(), 0.0)
+        self.assertIsNone(model.quantizer.embedding.weight.grad)
+        with self.assertRaises(ValueError):
+            differentiable_token_cycle(model, reconstructed, token_ids, mask, 0.0)
 
     def test_fixed_frames_are_unique_sorted_and_reproducible(self):
         first = select_fixed_frames(300, 8, 42)

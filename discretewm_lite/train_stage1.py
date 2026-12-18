@@ -21,7 +21,66 @@ from .models.model import DiscreteWMLite
 from .training import JsonlLogger, read_training_config, resolve_device, seed_everything
 
 
-def stage1_batch(model, batch, stft_loss, weights, attack=True):
+def random_opposite_parity_tokens(model, token_ids, mask, probability):
+    """Replace a random subset of masked tokens with nearest opposite-parity codes."""
+    if not 0.0 <= probability <= 1.0:
+        raise ValueError("manipulation_probability must be between 0 and 1")
+    if mask.shape != token_ids.shape or mask.dtype != torch.bool:
+        raise ValueError("mask must match token IDs and be boolean")
+    flip = mask & (torch.rand(token_ids.shape, device=token_ids.device) < probability)
+    manipulated = token_ids.clone()
+    if not flip.any():
+        return manipulated, flip
+
+    with torch.no_grad():
+        flat = token_ids.reshape(-1)
+        vectors = model.quantizer.embedding(flat)
+        candidates = model.quantizer.embedding.weight
+        distances = (
+            vectors.square().sum(dim=1, keepdim=True)
+            - 2.0 * vectors @ candidates.t()
+            + candidates.square().sum(dim=1).unsqueeze(0)
+        )
+        candidate_parity = torch.arange(
+            model.config.num_codes, device=token_ids.device
+        ) % 2
+        desired_parity = 1 - flat % 2
+        distances = distances.masked_fill(
+            candidate_parity.unsqueeze(0) != desired_parity.unsqueeze(1), float("inf")
+        )
+        replacements = distances.argmin(dim=1)
+        manipulated.reshape(-1)[flip.reshape(-1)] = replacements[flip.reshape(-1)]
+    return manipulated, flip
+
+
+def differentiable_token_cycle(model, reconstructed, token_ids, mask, temperature):
+    """Soft-VQ cross-entropy from reconstructed spectra back to target token IDs."""
+    if temperature <= 0.0:
+        raise ValueError("token_cycle_temperature must be positive")
+    features = model.encoder(reconstructed)[mask]
+    targets = token_ids[mask]
+    # Do not let the cycle objective move code vectors and artificially reduce loss.
+    candidates = model.quantizer.embedding.weight.detach()
+    distances = (
+        features.square().sum(dim=1, keepdim=True)
+        - 2.0 * features @ candidates.t()
+        + candidates.square().sum(dim=1).unsqueeze(0)
+    )
+    logits = -distances / temperature
+    loss = F.cross_entropy(logits, targets)
+    accuracy = (logits.argmax(dim=1) == targets).float().mean()
+    return loss, accuracy
+
+
+def stage1_batch(
+    model,
+    batch,
+    stft_loss,
+    weights,
+    attack=True,
+    manipulation_probability=0.0,
+    token_cycle_temperature=1.0,
+):
     waveform = batch["waveform"]
     config = model.config
     ratio = random.uniform(config.mask_ratio_min, config.mask_ratio_max)
@@ -30,9 +89,22 @@ def stage1_batch(model, batch, stft_loss, weights, attack=True):
         waveform.shape[0], log_magnitude.shape[1], ratio, waveform.device
     )
     encoded = model.encode(log_magnitude)
-    reconstructed = model.decode_tokens(
-        encoded["indices"], log_magnitude, mask, encoded["quantized"]
-    )
+    token_ids = encoded["indices"]
+    token_vectors = encoded["quantized"]
+    if manipulation_probability > 0.0:
+        token_ids, flipped = random_opposite_parity_tokens(
+            model, token_ids, mask, manipulation_probability
+        )
+        # Keep straight-through features where possible, but actually replace the
+        # code vectors on manipulated frames so the Decoder sees the new tokens.
+        token_vectors = torch.where(
+            flipped.unsqueeze(-1),
+            model.quantizer.embedding(token_ids),
+            token_vectors,
+        )
+    else:
+        flipped = torch.zeros_like(mask)
+    reconstructed = model.decode_tokens(token_ids, log_magnitude, mask, token_vectors)
     restored_waveform = model.stft.inverse(reconstructed, phase, waveform.shape[-1])
     attacked_waveform = random_attack(restored_waveform) if attack else restored_waveform
     restored_magnitude, _ = model.stft(attacked_waveform)
@@ -42,15 +114,23 @@ def stage1_batch(model, batch, stft_loss, weights, attack=True):
     spectral_reconstruction = F.l1_loss(reconstructed[mask], log_magnitude[mask])
     multiresolution = stft_loss(restored_waveform, waveform)
     localization = F.binary_cross_entropy_with_logits(localizer_logits, mask.float())
-    parity_targets = (encoded["indices"] % 2).float()
+    parity_targets = (token_ids % 2).float()
     restoration = F.binary_cross_entropy_with_logits(restorer_logits, parity_targets)
     vq_loss = encoded["codebook_loss"] + encoded["commitment_loss"]
+    if weights["token_cycle"] > 0.0:
+        token_cycle, token_cycle_accuracy = differentiable_token_cycle(
+            model, reconstructed, token_ids, mask, token_cycle_temperature
+        )
+    else:
+        token_cycle = torch.zeros((), device=waveform.device)
+        token_cycle_accuracy = torch.zeros((), device=waveform.device)
     total = (
         weights["spectral"] * spectral_reconstruction
         + weights["multiresolution"] * multiresolution
         + weights["vq"] * vq_loss
         + weights["localization"] * localization
         + weights["restoration"] * restoration
+        + weights["token_cycle"] * token_cycle
     )
     metrics = {
         "loss": total.detach(),
@@ -59,8 +139,11 @@ def stage1_batch(model, batch, stft_loss, weights, attack=True):
         "vq_loss": vq_loss.detach(),
         "localization_loss": localization.detach(),
         "restoration_loss": restoration.detach(),
+        "token_cycle_loss": token_cycle.detach(),
+        "token_cycle_accuracy": token_cycle_accuracy.detach(),
         "codebook_perplexity": encoded["perplexity"].detach(),
         "codebook_usage": encoded["usage"].detach(),
+        "token_manipulation_fraction": flipped.float().mean().detach(),
         "localization_accuracy": ((localizer_logits > 0) == mask).float().mean().detach(),
         "restoration_accuracy": ((restorer_logits > 0).long() == parity_targets.long()).float().mean().detach(),
         "masked_restoration_accuracy": ((restorer_logits[mask] > 0).long() == parity_targets[mask].long()).float().mean().detach(),
@@ -72,13 +155,30 @@ def float_metrics(metrics):
     return {key: float(value) for key, value in metrics.items()}
 
 
-def evaluate(model, loader, device, stft_loss, weights, max_batches):
+def evaluate(
+    model,
+    loader,
+    device,
+    stft_loss,
+    weights,
+    max_batches,
+    manipulation_probability,
+    token_cycle_temperature,
+):
     model.eval()
     sums, count = {}, 0
     with torch.no_grad():
         for batch in loader:
             batch["waveform"] = batch["waveform"].to(device)
-            _, metrics = stage1_batch(model, batch, stft_loss, weights, attack=False)
+            _, metrics = stage1_batch(
+                model,
+                batch,
+                stft_loss,
+                weights,
+                attack=False,
+                manipulation_probability=manipulation_probability,
+                token_cycle_temperature=token_cycle_temperature,
+            )
             for key, value in metrics.items():
                 sums[key] = sums.get(key, 0.0) + float(value)
             count += 1
@@ -102,6 +202,12 @@ def main() -> None:
     seed_everything(int(training.get("seed", 42)))
     device = resolve_device(args.device or training.get("device", "auto"))
     model = DiscreteWMLite(ModelConfig.from_dict(config.get("model"))).to(device)
+    model.quantizer.configure_cvq(
+        enabled=training.get("cvq_enabled", False),
+        decay=float(training.get("cvq_decay", 0.99)),
+        anchor=training.get("cvq_anchor", "closest"),
+        epsilon=float(training.get("cvq_epsilon", 1e-3)),
+    )
     model.train()
     stft_loss = MultiResolutionSTFTLoss(
         tuple(training.get("stft_sizes", [256, 128, 64]))
@@ -112,7 +218,14 @@ def main() -> None:
         "vq": float(training.get("vq_weight", 1.0)),
         "localization": float(training.get("localization_weight", 1.0)),
         "restoration": float(training.get("restoration_weight", 1.0)),
+        "token_cycle": float(training.get("token_cycle_weight", 0.0)),
     }
+    manipulation_probability = float(training.get("manipulation_probability", 0.0))
+    token_cycle_temperature = float(training.get("token_cycle_temperature", 1.0))
+    if not 0.0 <= manipulation_probability <= 1.0:
+        raise ValueError("manipulation_probability must be between 0 and 1")
+    if token_cycle_temperature <= 0.0:
+        raise ValueError("token_cycle_temperature must be positive")
     common_dataset = {
         "manifest_path": data["manifest"],
         "segment_seconds": float(data.get("segment_seconds", 1.0)),
@@ -142,13 +255,34 @@ def main() -> None:
     max_val_batches = int(training.get("max_val_batches", 10))
     best_loss = math.inf
     step = 0
-    logger.log(event="start", device=str(device), train_samples=len(train_set), val_samples=len(val_set), total_steps=total_steps)
+    logger.log(
+        event="start",
+        device=str(device),
+        train_samples=len(train_set),
+        val_samples=len(val_set),
+        total_steps=total_steps,
+        manipulation_probability=manipulation_probability,
+        token_cycle_weight=weights["token_cycle"],
+        token_cycle_temperature=token_cycle_temperature,
+        cvq_enabled=model.quantizer.cvq_enabled,
+        cvq_decay=model.quantizer.cvq_decay,
+        cvq_anchor=model.quantizer.cvq_anchor,
+        cvq_epsilon=model.quantizer.cvq_epsilon,
+    )
     while step < total_steps:
         for batch in train_loader:
             step += 1
             batch["waveform"] = batch["waveform"].to(device)
             optimizer.zero_grad(set_to_none=True)
-            loss, metrics = stage1_batch(model, batch, stft_loss, weights, attack=True)
+            loss, metrics = stage1_batch(
+                model,
+                batch,
+                stft_loss,
+                weights,
+                attack=True,
+                manipulation_probability=manipulation_probability,
+                token_cycle_temperature=token_cycle_temperature,
+            )
             if not torch.isfinite(loss):
                 raise RuntimeError(f"Non-finite loss at step {step}: {loss}")
             loss.backward()
@@ -157,7 +291,16 @@ def main() -> None:
             if step % log_every == 0 or step == 1:
                 logger.log(event="train", step=step, **float_metrics(metrics))
             if step % eval_every == 0 or step == total_steps:
-                validation = evaluate(model, val_loader, device, stft_loss, weights, max_val_batches)
+                validation = evaluate(
+                    model,
+                    val_loader,
+                    device,
+                    stft_loss,
+                    weights,
+                    max_val_batches,
+                    manipulation_probability,
+                    token_cycle_temperature,
+                )
                 logger.log(event="validation", step=step, **validation)
                 save_checkpoint(
                     checkpoint_dir / "stage1_last.pt", model, stage=1, step=step,

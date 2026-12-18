@@ -4,6 +4,49 @@
 >
 > 当前状态：核心模块、两阶段训练脚本、统一推理 API 和工程烟雾验证已完成；**尚未在 LibriTTS 上完成正式训练，没有可宣称有效的正式权重或论文级指标**。
 
+## 0. 课程选题背景与复现范围
+
+### 0.1 选题信息
+
+| 项目 | 内容 |
+| --- | --- |
+| 论文题目 | Speech Watermarking with Discrete Intermediate Representations |
+| 发表 venue | Proceedings of the AAAI Conference on Artificial Intelligence（AAAI 2025） |
+| 研究模态 | Audio／语音 |
+| 任务类型 | 音频后置水印：在已有语音上嵌入水印，再从音频中独立提取 |
+| 课程选题登记 | 难度 9，困难；资源项不计入四维难度总分 |
+| 本次复现路径 | 原文音频信息隐藏任务，聚焦语音水印嵌入与提取；不要求 TFG 实验 |
+
+选题原表没有提供可核验的 GPU 型号、最低显存和耗时数值，并标注登记时“未运行或训练”。**该表述只代表选题登记时点，不代表当前项目进度。** 当前已完成小规模 LibriTTS 子集上的真实训练与诊断实验，但仍没有有效正式权重。
+
+### 0.2 研究背景
+
+语音生成、语音转换和音频传播降低了内容复制与再分发的成本，也给版权保护、来源追踪和完整性验证带来挑战。后置水印不要求参与语音生成过程，而是在已有音频中嵌入一组可提取的比特信息。因此，系统需要同时考虑嵌入后的音质、提取正确率、对常见音频处理的鲁棒性，以及水印容量和定位方式。
+
+传统方法通常直接在波形或频谱中嵌入信号。DiscreteWM 的核心思路是先把语音频谱映射为帧级离散 Token，再利用 Token ID 与二进制水印之间的模运算关系进行嵌入：bit 0 对应偶数 Token，bit 1 对应奇数 Token。Masked Decoder 将修改后的离散表示恢复为语音；Localizer 和 Restorer 分别负责定位重建帧和恢复 Token 奇偶性；Manipulator 则在满足奇偶性约束的候选 Token 中选择更合适的替换结果。
+
+这一方法的研究价值在于，水印不再只是外加的简单信号，而是与语音的离散中间表示结合。其实现难点也不仅是“修改 Token ID”：替换后的 Token 必须能被 Decoder 转换为仍含目标信息的语音，Restorer 还必须从独立读取的音频中恢复这些信息。任何一个环节失效，最终 BER 都可能接近随机水平。
+
+### 0.3 本次课程的实现边界
+
+本次优先复现原文的音频信息隐藏主链路：输入合法语音和水印比特串，输出带水印 WAV；随后仅凭带水印 WAV、权重和公开参数提取水印，并计算 BER。暂不将 TFG 实验、AI 生成语音检测、Z-test 或论文全部攻击场景作为必做内容。
+
+当前小规模实验使用 100 条训练音频和 12 条验证音频，没有独立 test 集。以下均为同一验证集、固定水印 `10110010`、seed 42、PCM16 写盘后重读的真实结果；SNR 为“平均值 / 最低值”，修改位保留率只统计嵌入时需要改变 Token 奇偶性的位。
+
+| 实验 | 权重步数 | BER | 完整正确样本 | 修改位保留 | SNR（dB） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 原始第一阶段 1000 步 | best 400 | 51.04%（47/96 正确） | 0/12 | 3/50 | 31.7216 / 26.8980 |
+| 加入替换 Token 的 200 步对照 | 200 | 46.88%（51/96 正确） | 0/12 | 0/48 | 29.4580 / 25.0319 |
+| 替换 Token + 可微 Token 回环 | best 100 | 50.00%（48/96 正确） | 0/12 | 0/48 | 28.3388 / 24.0758 |
+| 替换 Token + 可微 Token 回环 | last 200 | 50.00%（48/96 正确） | 0/12 | 7/48 | 27.7772 / 23.7827 |
+| 替换 Token + CVQ 动态码字更新 | 200 | 50.00%（48/96 正确） | 0/12 | 9/53 | 29.7562 / 25.3516 |
+
+回环实验相对上一轮只新增 `token_cycle_weight=1.0` 和 `token_cycle_temperature=1.0`，其余训练设置不变。最佳与末次权重的全部带水印验证样本都提取为 `11111111`；训练中多次出现 perplexity=1.0，说明码本进一步塌缩。回环损失没有带来可用 BER，且平均 SNR 低于原始实验。
+
+CVQ 实验在替换 Token 对照的基础上仅增加在线码字更新，回环损失保持关闭。第 200 步验证的码本使用率为 20.05%、perplexity 为 8.547，分别高于无 CVQ 对照的 5.60% 和 1.792，说明码本塌缩有所缓解；修改位保留也从 0/48 变为 9/53。但全部带水印样本仍提取为 `11111111`，BER 为 50.00%，没有完整正确样本，因此不能称为有效模型。CVQ 的结果支持继续排查 Restorer 常数输出和重建后 Token 保留问题，不支持宣称水印性能提升。
+
+第二阶段继续暂停。不同实验的总损失组成不同，不能直接用总损失跨实验判断优劣。这些数值仅用于问题定位和对照实验，不能与论文正式结果比较，也不能宣称核心方法已经成功复现。
+
 ## 1. 当前交付边界
 
 | 分工项 | 当前产物 | 状态说明 |
@@ -11,14 +54,14 @@
 | A01 论文方法与附录 | 本文第 2、9 节 | 已核对方法、附录 A/B/D；作者 GitHub 未提供实现 |
 | A02 STFT/iSTFT | `discretewm_lite/audio.py` | 24 kHz、FFT/window=400、hop=80；往返测试通过 |
 | A03 VQ Encoder | `models/networks.py` | 1D 卷积残差编码器，不降采样 |
-| A04 Codebook/VQ | `models/vq.py` | 128 码字默认配置、straight-through、码本使用率与 perplexity |
+| A04 Codebook/VQ | `models/vq.py` | 128 码字、straight-through、可选 CVQ 在线低使用码字更新、使用率与 perplexity |
 | A05 Masked Decoder | `models/networks.py` | Token 向量与被掩码频谱拼接，仅重建掩码帧 |
 | A06 Localizer/Restorer | `models/networks.py` | 独立逐帧定位与奇偶恢复网络 |
 | A07 Manipulator | `models/networks.py`、`selection.py` | 非自回归掩码 Token 预测；奇偶约束候选选择 |
-| A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ、定位、恢复损失及真实日志 |
-| A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator |
+| A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复、可选替换 Token 与可微 Token 回环损失及真实日志 |
+| A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；当前因第一阶段验证未通过而暂停 |
 | A10 推理接口 | `api.py`、`infer.py` | 冻结的 `embed`/`extract` 签名，可独立 import 和跨进程运行 |
-| A11 模块验证 | `discretewm_lite/tests/`、`results/model/smoke/` | 8 项自动测试及两阶段各 2 步烟雾记录；不是正式性能 |
+| A11 模块验证 | `discretewm_lite/tests/`、`results/model/smoke/` | 当前 14 项自动测试及既有烟雾记录；不是正式性能 |
 | A12 报告算法材料 | 本文 | 方法、复现差异、失败边界可整理进报告 |
 | A13 PPT 理论与算法 | 待整理 | 等正式训练结果后制作，避免过早写入未验证指标 |
 
@@ -119,6 +162,14 @@ python -m discretewm_lite.train_stage1 --config configs/stage1.yaml
 4. iSTFT 得到重建 WAV，训练时可施加轻量增益或高斯噪声。
 5. Localizer 学习哪些帧被重建；Restorer 学习这些帧的 Token 奇偶性。
 6. 优化频谱重建、多分辨率 STFT、VQ、定位、恢复五类损失。
+
+CVQ 默认关闭，原配置行为不变。实验配置通过 `cvq_enabled: true`、`cvq_decay: 0.99`、`cvq_anchor: closest` 和 `cvq_epsilon: 0.001` 启用在线更新：先累计各码字的平均使用率，再让低使用码字以更大权重靠近当前批次中最接近的 Encoder 特征。更新只发生在训练模式，不加入论文明确排除的 CVQ 对比损失；运行平均值不作为推理参数保存，因此旧权重仍可严格加载。可复现实验命令为：
+
+```powershell
+python -m discretewm_lite.train_stage1 `
+  --config configs/stage1_cvq_experiment.yaml `
+  --device cpu
+```
 
 输出：
 
@@ -230,11 +281,11 @@ $env:DISCRETEWM_DEVICE = "cpu"
 python -m unittest discover -s discretewm_lite/tests -v
 ```
 
-当前 8 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、固定选帧一致性、API 跨进程提取、异常处理。
+当前 14 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、固定选帧一致性、API 跨进程提取、异常处理。
 
 `results/model/smoke/` 保存了 CPU 上两条合成正弦训练样本、一条验证样本，两阶段各 2 步的真实 JSONL 日志。摘要为：
 
-- 8 项自动测试通过。
+- 14 项自动测试通过。
 - 两阶段训练、验证、权重保存和独立嵌入/提取均跑通。
 - 输入水印 `10110010`，未充分训练模型输出 `11111111`，BER=0.5。
 - 该结果仅说明工程链路可运行，**不是有效模型结果，更不能与论文表格比较**。
@@ -244,7 +295,7 @@ python -m unittest discover -s discretewm_lite/tests -v
 
 1. 默认缩减为 hidden=64、codebook_dim=32、3 个卷积残差块、2 层 Transformer；论文主要结构为 hidden=128、4 层 Transformer。
 2. 采用 Table 4/对接文档约定的 128 码字，轻量码向量维度 32；论文附录文字存在维度表述差异，需在报告中说明。
-3. 当前使用标准 VQ 和动态码本诊断，尚未实现 CVQ 的未使用码字动态更新。
+3. 已实现可选的 CVQ 在线低使用码字更新，当前支持确定性的 closest 特征锚点；原配置仍默认使用标准 VQ，且按 DiscreteWM 论文要求不加入 CVQ 对比损失。
 4. 当前未实现多周期/多尺度判别器和对抗损失。
 5. 多分辨率 STFT 已加入；完整失真集合与批量失真评测由 B 的公共实验模块负责，A 的训练侧仅提供轻量增益/高斯噪声。
 6. 当前没有复现 8×A100、20 万/10 万步训练，也不承诺论文的 PESQ、SNR、BER、RTF 或 150 BPS 指标。
@@ -253,11 +304,11 @@ python -m unittest discover -s discretewm_lite/tests -v
 
 ## 12. 下一步最短路径
 
-1. 等 B 提供真实 manifest 和小规模 LibriTTS 子集。
-2. 用第一阶段脚本在小数据上先过拟合，保留真实 JSONL 和最佳权重。
-3. 用独立测试音频在新进程中计算 BER；同时由 B 统一计算 SNR/PESQ。
-4. 第一阶段恢复达到可用水平后再训练 Manipulator，对比“最近同奇偶性”与 Manipulator 的音质和 BER。
-5. 若 12/19 接近随机，按止损原则缩减模型并排查，不把失败结果隐藏；12/20 冻结可运行最佳版本。
+1. 继续暂停第二阶段训练。CVQ 已缓解码本塌缩，但 200 步验证中的 Restorer 仍对全部样本输出 `11111111`，第一阶段尚未通过。
+2. 下一步分别检查 Restorer 的目标奇偶分布、logit 分布和掩码帧准确率，避免整体 restoration accuracy 掩盖掩码区域的常数预测；不能仅靠提高训练步数解决。
+3. 单独跟踪“修改 Token → 解码 → PCM16 → 重编码”的保留率，并将重编码奇偶与 Restorer 预测分开评估，定位信息首先在哪一环丢失。
+4. 第一阶段达到可用水平后再训练 Manipulator，对比“最近同奇偶性”与 Manipulator 的音质和 BER。
+5. 保留全部真实失败日志。原始 1000 步权重与结果已备份；实验权重不能替换为正式交付权重，也不能宣称论文级性能。
 
 ## 13. Git 操作：不改 main
 
