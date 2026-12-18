@@ -10,6 +10,7 @@ from discretewm_lite.models.model import DiscreteWMLite
 from discretewm_lite.selection import manipulate_tokens, select_fixed_frames
 from discretewm_lite.train_stage1 import (
     differentiable_token_cycle,
+    parity_restoration_loss,
     random_opposite_parity_tokens,
 )
 
@@ -114,6 +115,29 @@ class CoreModelTest(unittest.TestCase):
         self.assertIsNone(model.quantizer.embedding.weight.grad)
         with self.assertRaises(ValueError):
             differentiable_token_cycle(model, reconstructed, token_ids, mask, 0.0)
+
+    def test_masked_restoration_weight_is_compatible_and_differentiable(self):
+        logits = torch.tensor([[0.2, -1.0, 1.5, 0.7, -0.3, 2.0]], requires_grad=True)
+        targets = torch.tensor([[1.0, 0.0, 1.0, 0.0, 0.0, 1.0]])
+        mask = torch.tensor([[True, True, False, True, False, False]])
+        original, unmasked, masked = parity_restoration_loss(
+            logits, targets, mask, masked_weight=0.0
+        )
+        expected_original = torch.nn.functional.binary_cross_entropy_with_logits(
+            logits, targets
+        )
+        self.assertTrue(torch.equal(original, expected_original))
+
+        weighted, _, _ = parity_restoration_loss(
+            logits, targets, mask, masked_weight=3.0
+        )
+        expected_weighted = (unmasked + 3.0 * masked) / 4.0
+        self.assertTrue(torch.allclose(weighted, expected_weighted))
+        weighted.backward()
+        self.assertIsNotNone(logits.grad)
+        self.assertGreater(logits.grad.abs().sum().item(), 0.0)
+        with self.assertRaises(ValueError):
+            parity_restoration_loss(logits, targets, mask, masked_weight=-1.0)
 
     def test_fixed_frames_are_unique_sorted_and_reproducible(self):
         first = select_fixed_frames(300, 8, 42)

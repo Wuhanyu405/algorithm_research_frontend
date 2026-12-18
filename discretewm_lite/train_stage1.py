@@ -72,6 +72,37 @@ def differentiable_token_cycle(model, reconstructed, token_ids, mask, temperatur
     return loss, accuracy
 
 
+def parity_restoration_loss(logits, targets, mask, masked_weight=0.0):
+    """BCE with an optional normalized emphasis on reconstructed frames.
+
+    masked_weight=0 preserves the original all-frame BCE exactly. Otherwise,
+    the unmasked and masked means have relative weights 1 and masked_weight.
+    """
+    if logits.shape != targets.shape or mask.shape != logits.shape:
+        raise ValueError("Restorer logits, targets and mask must have matching shapes")
+    if mask.dtype != torch.bool:
+        raise ValueError("Restoration mask must be boolean")
+    if masked_weight < 0.0:
+        raise ValueError("masked_restoration_weight must be non-negative")
+    zero = logits.new_zeros(())
+    masked_loss = (
+        F.binary_cross_entropy_with_logits(logits[mask], targets[mask])
+        if mask.any() else zero
+    )
+    unmasked = ~mask
+    unmasked_loss = (
+        F.binary_cross_entropy_with_logits(logits[unmasked], targets[unmasked])
+        if unmasked.any() else zero
+    )
+    if masked_weight == 0.0:
+        total = F.binary_cross_entropy_with_logits(logits, targets)
+    else:
+        if not mask.any() or not unmasked.any():
+            raise ValueError("Weighted restoration requires masked and unmasked frames")
+        total = (unmasked_loss + masked_weight * masked_loss) / (1.0 + masked_weight)
+    return total, unmasked_loss, masked_loss
+
+
 def stage1_batch(
     model,
     batch,
@@ -80,6 +111,7 @@ def stage1_batch(
     attack=True,
     manipulation_probability=0.0,
     token_cycle_temperature=1.0,
+    masked_restoration_weight=0.0,
 ):
     waveform = batch["waveform"]
     config = model.config
@@ -115,7 +147,9 @@ def stage1_batch(
     multiresolution = stft_loss(restored_waveform, waveform)
     localization = F.binary_cross_entropy_with_logits(localizer_logits, mask.float())
     parity_targets = (token_ids % 2).float()
-    restoration = F.binary_cross_entropy_with_logits(restorer_logits, parity_targets)
+    restoration, unmasked_restoration, masked_restoration = parity_restoration_loss(
+        restorer_logits, parity_targets, mask, masked_restoration_weight
+    )
     vq_loss = encoded["codebook_loss"] + encoded["commitment_loss"]
     if weights["token_cycle"] > 0.0:
         token_cycle, token_cycle_accuracy = differentiable_token_cycle(
@@ -139,6 +173,8 @@ def stage1_batch(
         "vq_loss": vq_loss.detach(),
         "localization_loss": localization.detach(),
         "restoration_loss": restoration.detach(),
+        "unmasked_restoration_loss": unmasked_restoration.detach(),
+        "masked_restoration_loss": masked_restoration.detach(),
         "token_cycle_loss": token_cycle.detach(),
         "token_cycle_accuracy": token_cycle_accuracy.detach(),
         "codebook_perplexity": encoded["perplexity"].detach(),
@@ -164,6 +200,7 @@ def evaluate(
     max_batches,
     manipulation_probability,
     token_cycle_temperature,
+    masked_restoration_weight,
 ):
     model.eval()
     sums, count = {}, 0
@@ -178,6 +215,7 @@ def evaluate(
                 attack=False,
                 manipulation_probability=manipulation_probability,
                 token_cycle_temperature=token_cycle_temperature,
+                masked_restoration_weight=masked_restoration_weight,
             )
             for key, value in metrics.items():
                 sums[key] = sums.get(key, 0.0) + float(value)
@@ -222,10 +260,13 @@ def main() -> None:
     }
     manipulation_probability = float(training.get("manipulation_probability", 0.0))
     token_cycle_temperature = float(training.get("token_cycle_temperature", 1.0))
+    masked_restoration_weight = float(training.get("masked_restoration_weight", 0.0))
     if not 0.0 <= manipulation_probability <= 1.0:
         raise ValueError("manipulation_probability must be between 0 and 1")
     if token_cycle_temperature <= 0.0:
         raise ValueError("token_cycle_temperature must be positive")
+    if masked_restoration_weight < 0.0:
+        raise ValueError("masked_restoration_weight must be non-negative")
     common_dataset = {
         "manifest_path": data["manifest"],
         "segment_seconds": float(data.get("segment_seconds", 1.0)),
@@ -264,6 +305,7 @@ def main() -> None:
         manipulation_probability=manipulation_probability,
         token_cycle_weight=weights["token_cycle"],
         token_cycle_temperature=token_cycle_temperature,
+        masked_restoration_weight=masked_restoration_weight,
         cvq_enabled=model.quantizer.cvq_enabled,
         cvq_decay=model.quantizer.cvq_decay,
         cvq_anchor=model.quantizer.cvq_anchor,
@@ -282,6 +324,7 @@ def main() -> None:
                 attack=True,
                 manipulation_probability=manipulation_probability,
                 token_cycle_temperature=token_cycle_temperature,
+                masked_restoration_weight=masked_restoration_weight,
             )
             if not torch.isfinite(loss):
                 raise RuntimeError(f"Non-finite loss at step {step}: {loss}")
@@ -300,6 +343,7 @@ def main() -> None:
                     max_val_batches,
                     manipulation_probability,
                     token_cycle_temperature,
+                    masked_restoration_weight,
                 )
                 logger.log(event="validation", step=step, **validation)
                 save_checkpoint(

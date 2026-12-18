@@ -47,6 +47,29 @@ CVQ 实验在替换 Token 对照的基础上仅增加在线码字更新，回环
 
 第二阶段继续暂停。不同实验的总损失组成不同，不能直接用总损失跨实验判断优劣。这些数值仅用于问题定位和对照实验，不能与论文正式结果比较，也不能宣称核心方法已经成功复现。
 
+### 0.4 Restorer 常数输出诊断
+
+只读诊断使用三个既有权重，在 100 条训练音频上以 eval 模式重放掩码和替换 Token 过程（mask ratio=0.3、manipulation probability=0.5、无攻击），没有更新任何参数。`target 1` 表示奇数 Token；固定验证仍使用 12 条音频和平衡水印 `10110010`。
+
+| 权重 | 原始 Token 为 1 | 全帧目标为 1 | 掩码帧目标为 1 | 掩码帧预测为 1 | 掩码帧准确率 | 固定验证预测为 1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 原始 best 400 | 37.28% | 41.14% | 50.53% | 40.12% | 49.54% | 38.54% |
+| 替换 Token 200 | 99.66% | 84.69% | 49.60% | 89.57% | 49.59% | 88.54% |
+| CVQ 200 | 71.40% | 64.84% | 49.24% | 100.00% | 49.24% | 100.00% |
+
+由此可见，整体 restoration accuracy 高并不代表水印恢复成功：模型可以依靠未掩码帧获得较高的全帧准确率，而掩码帧仍接近随机。CVQ 的掩码目标基本平衡，因此不能简单归因于掩码类别不平衡，也不宜直接对掩码损失使用 `pos_weight`。
+
+CVQ 固定验证的 logit 最小值仍为 0.1058，所以全部输出 1 是阈值意义上的常数预测，不是网络代码强制输出。目标 0 和目标 1 的平均 logit 分别为 0.8876 和 0.7584，没有形成有效区分；输出层 bias 仅为 0.0768，也不能把问题单独归咎于 bias。
+
+为验证上述判断，已把恢复损失拆成掩码帧与非掩码帧两项，并在独立的 50 步实验中设置 `masked_restoration_weight=3.0`。此时恢复损失为 25% 非掩码帧均值加 75% 掩码帧均值；除该权重外，与同步数 CVQ 对照配置一致。两组均使用 best 50 权重和相同的 12 条真实验证音频。
+
+| 同步数 50 步实验 | 掩码帧准确率 | BER | 完整正确样本 | 带水印输出 | 修改位保留 | 重编码奇偶正确 | Restorer 与重编码一致 | SNR 平均 / 最低（dB） |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| CVQ 对照 | 52.7074% | 50.00%（48/96 正确） | 0/12 | 全部 `00000000` | 12/55（21.82%） | 43/96 | 73/96 | 28.5407 / 24.2356 |
+| CVQ + 掩码恢复加权 3.0 | 50.1510% | 50.00%（48/96 正确） | 0/12 | 全部 `00000000` | 16/51（31.37%） | 47/96 | 61/96 | 28.5036 / 24.1907 |
+
+加权实验的固定验证 logit 范围为 -0.5002 至 -0.0744，目标 0 和目标 1 的平均 logit 分别为 -0.2245 和 -0.2380，仍未形成有效区分，只是常数预测从其他实验的全 1 变为全 0。修改位保留数量有所增加，但两组需要修改的目标位总数不同，且 BER、掩码帧准确率和 SNR 均未改善，因此**该诊断未通过，不扩展为 200 步**。完整记录见 `results/model/stage1_masked_restoration_diagnostic/` 和 `results/model/restorer_diagnostic/summary.json`。
+
 ## 1. 当前交付边界
 
 | 分工项 | 当前产物 | 状态说明 |
@@ -58,10 +81,10 @@ CVQ 实验在替换 Token 对照的基础上仅增加在线码字更新，回环
 | A05 Masked Decoder | `models/networks.py` | Token 向量与被掩码频谱拼接，仅重建掩码帧 |
 | A06 Localizer/Restorer | `models/networks.py` | 独立逐帧定位与奇偶恢复网络 |
 | A07 Manipulator | `models/networks.py`、`selection.py` | 非自回归掩码 Token 预测；奇偶约束候选选择 |
-| A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复、可选替换 Token 与可微 Token 回环损失及真实日志 |
+| A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复、可选替换 Token、可微 Token 回环与掩码恢复加权损失及真实日志 |
 | A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；当前因第一阶段验证未通过而暂停 |
 | A10 推理接口 | `api.py`、`infer.py` | 冻结的 `embed`/`extract` 签名，可独立 import 和跨进程运行 |
-| A11 模块验证 | `discretewm_lite/tests/`、`results/model/smoke/` | 当前 14 项自动测试及既有烟雾记录；不是正式性能 |
+| A11 模块验证 | `discretewm_lite/tests/`、`results/model/smoke/` | 当前 15 项自动测试及既有烟雾记录；不是正式性能 |
 | A12 报告算法材料 | 本文 | 方法、复现差异、失败边界可整理进报告 |
 | A13 PPT 理论与算法 | 待整理 | 等正式训练结果后制作，避免过早写入未验证指标 |
 
@@ -168,6 +191,14 @@ CVQ 默认关闭，原配置行为不变。实验配置通过 `cvq_enabled: true
 ```powershell
 python -m discretewm_lite.train_stage1 `
   --config configs/stage1_cvq_experiment.yaml `
+  --device cpu
+```
+
+`masked_restoration_weight` 默认为 0，严格保持原来的全帧 BCE。权重大于 0 时，恢复损失为 `(unmasked_loss + masked_weight * masked_loss) / (1 + masked_weight)`；例如 3.0 表示 25% 非掩码帧均值加 75% 掩码帧均值。训练日志分别记录 `unmasked_restoration_loss` 和 `masked_restoration_loss`。已完成的 50 步受控诊断可用以下命令复现，但该实验未改善 BER，不应作为正式训练配置：
+
+```powershell
+python -m discretewm_lite.train_stage1 `
+  --config configs/stage1_masked_restoration_diagnostic.yaml `
   --device cpu
 ```
 
@@ -281,11 +312,11 @@ $env:DISCRETEWM_DEVICE = "cpu"
 python -m unittest discover -s discretewm_lite/tests -v
 ```
 
-当前 14 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、固定选帧一致性、API 跨进程提取、异常处理。
+当前 15 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、固定选帧一致性、API 跨进程提取、异常处理。
 
 `results/model/smoke/` 保存了 CPU 上两条合成正弦训练样本、一条验证样本，两阶段各 2 步的真实 JSONL 日志。摘要为：
 
-- 14 项自动测试通过。
+- 15 项自动测试通过。
 - 两阶段训练、验证、权重保存和独立嵌入/提取均跑通。
 - 输入水印 `10110010`，未充分训练模型输出 `11111111`，BER=0.5。
 - 该结果仅说明工程链路可运行，**不是有效模型结果，更不能与论文表格比较**。
@@ -304,9 +335,9 @@ python -m unittest discover -s discretewm_lite/tests -v
 
 ## 12. 下一步最短路径
 
-1. 继续暂停第二阶段训练。CVQ 已缓解码本塌缩，但 200 步验证中的 Restorer 仍对全部样本输出 `11111111`，第一阶段尚未通过。
-2. 下一步分别检查 Restorer 的目标奇偶分布、logit 分布和掩码帧准确率，避免整体 restoration accuracy 掩盖掩码区域的常数预测；不能仅靠提高训练步数解决。
-3. 单独跟踪“修改 Token → 解码 → PCM16 → 重编码”的保留率，并将重编码奇偶与 Restorer 预测分开评估，定位信息首先在哪一环丢失。
+1. 继续暂停第二阶段训练。CVQ 已缓解码本塌缩，但 Restorer 常数输出和最终 BER 仍未通过，第一阶段尚未达到可用水平。
+2. 掩码/非掩码恢复损失拆分与加权已完成受控验证：同步数 50 步下 BER 均为 50.00%，加权组掩码准确率反而下降，且全部输出 `00000000`；该实验未通过，已停止，不扩展为 200 步。详见第 0.4 节和 `results/model/restorer_diagnostic/summary.json`。
+3. 后续模型方向优先定位 Decoder 重建及 PCM16 重编码后的 Token 保留问题，继续单独跟踪“修改 Token → 解码 → PCM16 → 重编码”链路；不再盲目调整 Restorer 权重，也不能仅靠提高训练步数解决。
 4. 第一阶段达到可用水平后再训练 Manipulator，对比“最近同奇偶性”与 Manipulator 的音质和 BER。
 5. 保留全部真实失败日志。原始 1000 步权重与结果已备份；实验权重不能替换为正式交付权重，也不能宣称论文级性能。
 
