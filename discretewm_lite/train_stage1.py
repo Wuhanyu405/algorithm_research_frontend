@@ -23,7 +23,13 @@ from .data import SpeechManifestDataset
 from .losses import MultiResolutionSTFTLoss
 from .models.blocks import random_frame_mask
 from .models.model import DiscreteWMLite
-from .training import JsonlLogger, read_training_config, resolve_device, seed_everything
+from .training import (
+    JsonlLogger,
+    isolated_random_seed,
+    read_training_config,
+    resolve_device,
+    seed_everything,
+)
 
 
 def random_opposite_parity_tokens(model, token_ids, mask, probability):
@@ -249,30 +255,33 @@ def evaluate(
     token_cycle_freeze_encoder,
     token_cycle_objective,
     masked_restoration_weight,
+    validation_seed=42,
 ):
     model.eval()
     sums, count = {}, 0
-    with torch.no_grad():
-        for batch in loader:
-            batch["waveform"] = batch["waveform"].to(device)
-            _, metrics = stage1_batch(
-                model,
-                batch,
-                stft_loss,
-                weights,
-                attack=False,
-                manipulation_probability=manipulation_probability,
-                token_cycle_temperature=token_cycle_temperature,
-                token_cycle_freeze_encoder=token_cycle_freeze_encoder,
-                token_cycle_objective=token_cycle_objective,
-                masked_restoration_weight=masked_restoration_weight,
-            )
-            for key, value in metrics.items():
-                sums[key] = sums.get(key, 0.0) + float(value)
-            count += 1
-            if count >= max_batches:
-                break
-    model.train()
+    try:
+        with isolated_random_seed(validation_seed, device), torch.no_grad():
+            for batch in loader:
+                batch["waveform"] = batch["waveform"].to(device)
+                _, metrics = stage1_batch(
+                    model,
+                    batch,
+                    stft_loss,
+                    weights,
+                    attack=False,
+                    manipulation_probability=manipulation_probability,
+                    token_cycle_temperature=token_cycle_temperature,
+                    token_cycle_freeze_encoder=token_cycle_freeze_encoder,
+                    token_cycle_objective=token_cycle_objective,
+                    masked_restoration_weight=masked_restoration_weight,
+                )
+                for key, value in metrics.items():
+                    sums[key] = sums.get(key, 0.0) + float(value)
+                count += 1
+                if count >= max_batches:
+                    break
+    finally:
+        model.train()
     if not count:
         raise ValueError("Validation loader produced no batches")
     return {key: value / count for key, value in sums.items()}
@@ -318,6 +327,7 @@ def main() -> None:
     token_cycle_freeze_encoder = training.get("token_cycle_freeze_encoder", False)
     token_cycle_objective = training.get("token_cycle_objective", "token")
     masked_restoration_weight = float(training.get("masked_restoration_weight", 0.0))
+    validation_seed = int(training.get("validation_seed", 42))
     if not 0.0 <= manipulation_probability <= 1.0:
         raise ValueError("manipulation_probability must be between 0 and 1")
     if token_cycle_temperature <= 0.0:
@@ -333,8 +343,12 @@ def main() -> None:
         "segment_seconds": float(data.get("segment_seconds", 1.0)),
         "sample_rate": model.config.sample_rate,
     }
-    train_set = SpeechManifestDataset(split="train", **common_dataset)
-    val_set = SpeechManifestDataset(split="val", **common_dataset)
+    train_set = SpeechManifestDataset(
+        split="train", random_crop=True, **common_dataset
+    )
+    val_set = SpeechManifestDataset(
+        split="val", random_crop=False, **common_dataset
+    )
     loader_args = {
         "batch_size": int(training.get("batch_size", 2)),
         "num_workers": int(training.get("num_workers", 0)),
@@ -395,6 +409,7 @@ def main() -> None:
         token_cycle_freeze_encoder=token_cycle_freeze_encoder,
         token_cycle_objective=token_cycle_objective,
         masked_restoration_weight=masked_restoration_weight,
+        validation_seed=validation_seed,
         cvq_enabled=model.quantizer.cvq_enabled,
         cvq_decay=model.quantizer.cvq_decay,
         cvq_anchor=model.quantizer.cvq_anchor,
@@ -437,6 +452,7 @@ def main() -> None:
                     token_cycle_freeze_encoder,
                     token_cycle_objective,
                     masked_restoration_weight,
+                    validation_seed,
                 )
                 logger.log(event="validation", step=step, **validation)
                 save_checkpoint(

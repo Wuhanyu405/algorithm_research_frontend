@@ -255,7 +255,7 @@ python -m discretewm_lite.diagnose_token_gain `
 | A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复及真实日志；支持验证点断点续训 |
 | A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；支持验证点断点续训 |
 | A10 推理接口 | `api.py`、`infer.py` | 冻结的 `embed`/`extract` 签名，可独立 import 和跨进程运行 |
-| A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 18 项自动测试通过；支持 train/val/test 分流评估及 PCM16 写盘重读 |
+| A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 20 项自动测试通过；支持确定性验证、train/val/test 分流评估及 PCM16 写盘重读 |
 | A12 报告算法材料 | 本文 | 方法、复现差异、失败边界可整理进报告 |
 | A13 PPT 理论与算法 | 暂不交付 | 本轮不将诊断 PPT 纳入仓库；完整课程 PPT 后续与 B 的内容整合 |
 
@@ -477,6 +477,8 @@ python -m discretewm_lite.train_stage1 `
 
 `steps` 是最终总步数，不是新增步数；也可用 `--max-steps` 临时提高目标。续训会校验模型结构和 CVQ 设置，避免误接不同实验。恢复点为最近一次验证，DataLoader 会重新开启迭代，因此不承诺与完全不中断的运行逐批次一致。`stage1_train.pt` 只用于续训，推理仍读取 `stage1.pt` 或 `stage1_last.pt`。
 
+两阶段训练均使用随机裁剪的训练音频；验证集则使用固定中心裁剪，并在独立随机数上下文中按 `validation_seed`（默认 42）生成固定掩码。每次验证的输入和掩码因此保持一致，验证不会推进 Python、NumPy 或 PyTorch 的训练随机状态，不同步数的验证损失和最佳权重选择更具可比性。
+
 重点观察：验证损失、码本使用率、masked restoration accuracy。若恢复准确率长期接近随机水平，应先排查数据、码本和训练配置，不得伪造 BER。
 
 ## 7. 第二阶段训练
@@ -595,13 +597,13 @@ $env:DISCRETEWM_DEVICE = "cpu"
 python -m unittest discover -s discretewm_lite/tests -v
 ```
 
-当前 18 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、冻结 Encoder 时回环梯度仅到达 Decoder、奇偶分组回环公式与梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、续训模型/优化器/CVQ/随机状态恢复、固定选帧一致性、API 跨进程提取、异常处理。
+当前 20 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、冻结 Encoder 时回环梯度仅到达 Decoder、奇偶分组回环公式与梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、续训模型/优化器/CVQ/随机状态恢复、验证中心裁剪一致性、固定验证掩码及训练随机状态隔离、固定选帧一致性、API 跨进程提取、异常处理。
 
-另已完成真实两阶段续训回归：各先训练 2 步，再从 `initial_step=2` 续到第 4 步。第一阶段 best/last 均为第 4 步；第二阶段 best 为第 3 步、last 为第 4 步，训练状态中的最佳损失也正确保留。`--split test` 已用单条临时分流样本完成 PCM16 写盘重读和提取链路检查；该检查只验证分流 wiring，不计作独立测试性能。记录见 `results/model/resume_regression/summary.json` 及两阶段 JSONL。
+另已完成真实两阶段续训回归：各先训练 2 步，再从 `initial_step=2` 续到第 4 步。第一阶段与第二阶段的 best/last 均为第 4 步，训练状态中的最佳损失也正确保留；两次确定性验证指标一致，验证前后训练随机状态不变。`--split test` 已用单条临时分流样本完成 PCM16 写盘重读和提取链路检查；该检查只验证分流 wiring，不计作独立测试性能。记录见 `results/model/resume_regression/summary.json` 及两阶段 JSONL。
 
 `results/model/smoke/` 保存了 CPU 上两条合成正弦训练样本、一条验证样本，两阶段各 2 步的真实 JSONL 日志。摘要为：
 
-- 18 项自动测试通过。
+- 20 项自动测试通过。
 - 两阶段训练、验证、权重保存、断点续训和独立嵌入/提取均跑通。
 - 输入水印 `10110010`，未充分训练模型输出 `11111111`，BER=0.5。
 - 该结果仅说明工程链路可运行，**不是有效模型结果，更不能与论文表格比较**。

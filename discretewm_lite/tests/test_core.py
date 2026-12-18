@@ -12,12 +12,16 @@ from discretewm_lite.checkpoint import (
     restore_random_states,
     save_training_state,
 )
+from discretewm_lite.audio import write_pcm16_mono
 from discretewm_lite.config import ModelConfig
+from discretewm_lite.data import SpeechManifestDataset
+from discretewm_lite.losses import MultiResolutionSTFTLoss
 from discretewm_lite.models.blocks import random_frame_mask
 from discretewm_lite.models.model import DiscreteWMLite
 from discretewm_lite.selection import manipulate_tokens, select_fixed_frames
 from discretewm_lite.train_stage1 import (
     differentiable_token_cycle,
+    evaluate as evaluate_stage1,
     parity_restoration_loss,
     random_opposite_parity_tokens,
 )
@@ -205,6 +209,70 @@ class CoreModelTest(unittest.TestCase):
         self.assertGreater(logits.grad.abs().sum().item(), 0.0)
         with self.assertRaises(ValueError):
             parity_restoration_loss(logits, targets, mask, masked_weight=-1.0)
+
+    def test_validation_center_crop_is_reproducible_and_rng_free(self):
+        with tempfile.TemporaryDirectory(dir=".") as directory:
+            root = Path(directory)
+            write_pcm16_mono(
+                root / "clip.wav", torch.linspace(-0.5, 0.5, 4_800), 24_000
+            )
+            (root / "manifest.csv").write_text(
+                "path,speaker_id,split\nclip.wav,speaker,val\n",
+                encoding="utf-8",
+            )
+            dataset = SpeechManifestDataset(
+                root / "manifest.csv",
+                split="val",
+                segment_seconds=0.1,
+                random_crop=False,
+            )
+            random.seed(99)
+            state = random.getstate()
+            first = dataset[0]["waveform"]
+            second = dataset[0]["waveform"]
+            self.assertTrue(torch.equal(first, second))
+            self.assertEqual(first.numel(), 2_400)
+            self.assertEqual(random.getstate(), state)
+            with self.assertRaises(ValueError):
+                SpeechManifestDataset(
+                    root / "manifest.csv", split="val", random_crop="yes"
+                )
+
+    def test_stage1_validation_is_deterministic_and_preserves_training_rng(self):
+        model = DiscreteWMLite(tiny_config())
+        loader = [{"waveform": torch.randn(2, 4_000) * 0.1}]
+        weights = {
+            "spectral": 1.0,
+            "multiresolution": 0.2,
+            "vq": 1.0,
+            "localization": 1.0,
+            "restoration": 1.0,
+            "token_cycle": 0.0,
+        }
+        arguments = (
+            model,
+            loader,
+            torch.device("cpu"),
+            MultiResolutionSTFTLoss((128, 64)),
+            weights,
+            1,
+            0.0,
+            1.0,
+            False,
+            "token",
+            0.0,
+            42,
+        )
+        random.seed(777)
+        torch.manual_seed(777)
+        python_state = random.getstate()
+        torch_state = torch.get_rng_state()
+        first = evaluate_stage1(*arguments)
+        self.assertEqual(random.getstate(), python_state)
+        self.assertTrue(torch.equal(torch.get_rng_state(), torch_state))
+        second = evaluate_stage1(*arguments)
+        self.assertEqual(first, second)
+        self.assertTrue(model.training)
 
     def test_training_state_round_trip_restores_optimization_and_rng(self):
         model = DiscreteWMLite(tiny_config())

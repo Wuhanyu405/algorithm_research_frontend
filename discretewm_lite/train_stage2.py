@@ -21,7 +21,13 @@ from .checkpoint import (
 from .config import ModelConfig
 from .data import SpeechManifestDataset
 from .models.blocks import random_frame_mask
-from .training import JsonlLogger, read_training_config, resolve_device, seed_everything
+from .training import (
+    JsonlLogger,
+    isolated_random_seed,
+    read_training_config,
+    resolve_device,
+    seed_everything,
+)
 
 
 def stage2_batch(model, waveform):
@@ -40,18 +46,20 @@ def stage2_batch(model, waveform):
     }
 
 
-def evaluate(model, loader, device, max_batches):
+def evaluate(model, loader, device, max_batches, validation_seed=42):
     model.eval()
     sums, count = {}, 0
-    with torch.no_grad():
-        for batch in loader:
-            _, metrics = stage2_batch(model, batch["waveform"].to(device))
-            for key, value in metrics.items():
-                sums[key] = sums.get(key, 0.0) + value
-            count += 1
-            if count >= max_batches:
-                break
-    model.manipulator.train()
+    try:
+        with isolated_random_seed(validation_seed, device), torch.no_grad():
+            for batch in loader:
+                _, metrics = stage2_batch(model, batch["waveform"].to(device))
+                for key, value in metrics.items():
+                    sums[key] = sums.get(key, 0.0) + value
+                count += 1
+                if count >= max_batches:
+                    break
+    finally:
+        model.manipulator.train()
     if not count:
         raise ValueError("Validation loader produced no batches")
     return {key: value / count for key, value in sums.items()}
@@ -84,8 +92,12 @@ def main() -> None:
         "segment_seconds": float(data.get("segment_seconds", 1.0)),
         "sample_rate": model.config.sample_rate,
     }
-    train_set = SpeechManifestDataset(split="train", **common_dataset)
-    val_set = SpeechManifestDataset(split="val", **common_dataset)
+    train_set = SpeechManifestDataset(
+        split="train", random_crop=True, **common_dataset
+    )
+    val_set = SpeechManifestDataset(
+        split="val", random_crop=False, **common_dataset
+    )
     loader_args = {
         "batch_size": int(training.get("batch_size", 2)),
         "num_workers": int(training.get("num_workers", 0)),
@@ -105,6 +117,7 @@ def main() -> None:
     log_every = int(training.get("log_every", 10))
     eval_every = int(training.get("eval_every", 100))
     max_val_batches = int(training.get("max_val_batches", 10))
+    validation_seed = int(training.get("validation_seed", 42))
     best_loss = math.inf
     step = 0
     resume_path = None
@@ -138,6 +151,7 @@ def main() -> None:
         total_steps=total_steps,
         initial_step=step,
         resume_from=str(resume_path) if resume_path else None,
+        validation_seed=validation_seed,
     )
     while step < total_steps:
         for batch in train_loader:
@@ -152,7 +166,9 @@ def main() -> None:
             if step % log_every == 0 or step == 1:
                 logger.log(event="train", step=step, **metrics)
             if step % eval_every == 0 or step == total_steps:
-                validation = evaluate(model, val_loader, device, max_val_batches)
+                validation = evaluate(
+                    model, val_loader, device, max_val_batches, validation_seed
+                )
                 logger.log(event="validation", step=step, **validation)
                 save_checkpoint(
                     checkpoint_dir / "stage2_last.pt", model, stage=2, step=step,

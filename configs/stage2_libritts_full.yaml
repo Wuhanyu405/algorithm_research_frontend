@@ -14,5 +14,6 @@ training:
   log_every: 50
   eval_every: 1000
   max_val_batches: 50
+  validation_seed: 42
   output_dir: results/model/libritts_full_stage2
   checkpoint_dir: checkpoints/libritts_full_stage2

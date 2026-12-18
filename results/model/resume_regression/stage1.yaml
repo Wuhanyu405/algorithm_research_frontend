@@ -32,5 +32,6 @@ training:
   log_every: 1
   eval_every: 1
   max_val_batches: 1
+  validation_seed: 42
   output_dir: results/model/resume_regression/stage1
   checkpoint_dir: checkpoints/resume_regression/stage1
