@@ -12,7 +12,12 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
 from .attacks import random_attack
-from .checkpoint import save_checkpoint
+from .checkpoint import (
+    load_training_state,
+    restore_random_states,
+    save_checkpoint,
+    save_training_state,
+)
 from .config import ModelConfig
 from .data import SpeechManifestDataset
 from .losses import MultiResolutionSTFTLoss
@@ -278,6 +283,11 @@ def main() -> None:
     parser.add_argument("--config", default="configs/stage1.yaml")
     parser.add_argument("--device", default=None)
     parser.add_argument("--max-steps", type=int, default=None, help="Smoke-test override")
+    parser.add_argument(
+        "--resume",
+        default=None,
+        help="Resume from stage1_train.pt; total steps remains the final target",
+    )
     args = parser.parse_args()
     config = read_training_config(args.config)
     training = config["training"]
@@ -347,12 +357,38 @@ def main() -> None:
     max_val_batches = int(training.get("max_val_batches", 10))
     best_loss = math.inf
     step = 0
+    resume_path = None
+    if args.resume:
+        resume_path = Path(args.resume)
+        resume = load_training_state(resume_path)
+        if resume["stage"] != 1:
+            raise ValueError("Stage 1 can only resume from a stage-1 training state")
+        if ModelConfig.from_dict(resume["model_config"]) != model.config:
+            raise ValueError("Resume model configuration does not match the YAML config")
+        quantizer_state = resume["quantizer_state"]
+        for key in ("cvq_enabled", "cvq_decay", "cvq_anchor", "cvq_epsilon"):
+            if getattr(model.quantizer, key) != quantizer_state[key]:
+                raise ValueError(f"Resume quantizer setting differs: {key}")
+        model.load_state_dict(resume["model_state"], strict=True)
+        optimizer.load_state_dict(resume["optimizer_state"])
+        model.quantizer.average_usage.copy_(
+            quantizer_state["average_usage"].to(device)
+        )
+        step = int(resume["step"])
+        best_loss = float(resume["best_validation_loss"])
+        if step >= total_steps:
+            raise ValueError(
+                f"Resume step {step} already reached total target {total_steps}"
+            )
+        restore_random_states(resume, restore_cuda=device.type == "cuda")
     logger.log(
         event="start",
         device=str(device),
         train_samples=len(train_set),
         val_samples=len(val_set),
         total_steps=total_steps,
+        initial_step=step,
+        resume_from=str(resume_path) if resume_path else None,
         manipulation_probability=manipulation_probability,
         token_cycle_weight=weights["token_cycle"],
         token_cycle_temperature=token_cycle_temperature,
@@ -413,6 +449,15 @@ def main() -> None:
                         checkpoint_dir / "stage1.pt", model, stage=1, step=step,
                         manipulator_trained=False, metrics=validation,
                     )
+                save_training_state(
+                    checkpoint_dir / "stage1_train.pt",
+                    model,
+                    optimizer,
+                    stage=1,
+                    step=step,
+                    best_validation_loss=best_loss,
+                    extra={"config": str(args.config)},
+                )
             if step >= total_steps:
                 break
     logger.log(event="finished", step=step, best_validation_loss=best_loss)

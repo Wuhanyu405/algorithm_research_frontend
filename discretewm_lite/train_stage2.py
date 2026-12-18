@@ -11,7 +11,14 @@ import torch
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
-from .checkpoint import load_checkpoint, save_checkpoint
+from .checkpoint import (
+    load_checkpoint,
+    load_training_state,
+    restore_random_states,
+    save_checkpoint,
+    save_training_state,
+)
+from .config import ModelConfig
 from .data import SpeechManifestDataset
 from .models.blocks import random_frame_mask
 from .training import JsonlLogger, read_training_config, resolve_device, seed_everything
@@ -55,6 +62,11 @@ def main() -> None:
     parser.add_argument("--config", default="configs/stage2.yaml")
     parser.add_argument("--device", default=None)
     parser.add_argument("--max-steps", type=int, default=None, help="Smoke-test override")
+    parser.add_argument(
+        "--resume",
+        default=None,
+        help="Resume from stage2_train.pt; total steps remains the final target",
+    )
     args = parser.parse_args()
     config = read_training_config(args.config)
     training, data = config["training"], config["data"]
@@ -95,7 +107,38 @@ def main() -> None:
     max_val_batches = int(training.get("max_val_batches", 10))
     best_loss = math.inf
     step = 0
-    logger.log(event="start", stage1_step=metadata.get("step"), device=str(device), total_steps=total_steps)
+    resume_path = None
+    if args.resume:
+        resume_path = Path(args.resume)
+        resume = load_training_state(resume_path)
+        if resume["stage"] != 2:
+            raise ValueError("Stage 2 can only resume from a stage-2 training state")
+        if ModelConfig.from_dict(resume["model_config"]) != model.config:
+            raise ValueError("Resume model configuration does not match stage 1")
+        previous_stage1_step = resume.get("extra", {}).get("stage1_checkpoint_step")
+        if (
+            previous_stage1_step is not None
+            and previous_stage1_step != metadata.get("step")
+        ):
+            raise ValueError("Resume state belongs to a different stage-1 checkpoint")
+        model.load_state_dict(resume["model_state"], strict=True)
+        optimizer.load_state_dict(resume["optimizer_state"])
+        step = int(resume["step"])
+        best_loss = float(resume["best_validation_loss"])
+        if step >= total_steps:
+            raise ValueError(
+                f"Resume step {step} already reached total target {total_steps}"
+            )
+        restore_random_states(resume, restore_cuda=device.type == "cuda")
+        model.manipulator.train()
+    logger.log(
+        event="start",
+        stage1_step=metadata.get("step"),
+        device=str(device),
+        total_steps=total_steps,
+        initial_step=step,
+        resume_from=str(resume_path) if resume_path else None,
+    )
     while step < total_steps:
         for batch in train_loader:
             step += 1
@@ -121,6 +164,19 @@ def main() -> None:
                         checkpoint_dir / "stage2.pt", model, stage=2, step=step,
                         manipulator_trained=True, metrics=validation,
                     )
+                save_training_state(
+                    checkpoint_dir / "stage2_train.pt",
+                    model,
+                    optimizer,
+                    stage=2,
+                    step=step,
+                    best_validation_loss=best_loss,
+                    extra={
+                        "config": str(args.config),
+                        "stage1_checkpoint": str(training["stage1_checkpoint"]),
+                        "stage1_checkpoint_step": metadata.get("step"),
+                    },
+                )
             if step >= total_steps:
                 break
     logger.log(event="finished", step=step, best_validation_loss=best_loss)

@@ -252,10 +252,10 @@ python -m discretewm_lite.diagnose_token_gain `
 | A05 Masked Decoder | `models/networks.py` | Token 向量与被掩码频谱拼接，仅重建掩码帧 |
 | A06 Localizer/Restorer | `models/networks.py` | 独立逐帧定位与奇偶恢复网络 |
 | A07 Manipulator | `models/networks.py`、`selection.py` | 非自回归掩码 Token 预测；奇偶约束候选选择 |
-| A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复、替换 Token、可选冻结 Encoder 的精确/奇偶回环、掩码恢复加权及真实日志 |
-| A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；200 步真实诊断已完成，但 BER 未通过且停止扩展 |
+| A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复及真实日志；支持验证点断点续训 |
+| A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；支持验证点断点续训 |
 | A10 推理接口 | `api.py`、`infer.py` | 冻结的 `embed`/`extract` 签名，可独立 import 和跨进程运行 |
-| A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 17 项自动测试通过；另有单帧、敏感度、全候选和 PCM16 真实验证，均不作为正式性能 |
+| A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 18 项自动测试通过；支持 train/val/test 分流评估及 PCM16 写盘重读 |
 | A12 报告算法材料 | 本文 | 方法、复现差异、失败边界可整理进报告 |
 | A13 PPT 理论与算法 | 暂不交付 | 本轮不将诊断 PPT 纳入仓库；完整课程 PPT 后续与 B 的内容整合 |
 
@@ -427,6 +427,20 @@ python -m discretewm_lite.evaluate_fixed `
   --watermark 10110010 --seed 42 --device cpu
 ```
 
+`evaluate_fixed` 新增 `--split train|val|test`，默认 `val`，保持既有命令行为。模型和超参数选择完成后，可对 manifest 中的独立测试划分运行：
+
+```powershell
+python -m discretewm_lite.evaluate_fixed `
+  --checkpoint checkpoints/libritts_full_stage2/stage2.pt `
+  --manifest data/libritts_full/manifest.csv `
+  --split test `
+  --output results/model/libritts_full_test/summary.json `
+  --audio-dir outputs/libritts_full_test `
+  --watermark 10110010 --seed 42
+```
+
+输出 JSON 会明确记录 `split` 和评估范围；若所选划分不存在，会直接报错而不是静默退回验证集。
+
 仅启用 CVQ 的 400 步受控诊断配置为 `configs/stage1_cvq_reconstruction_diagnostic.yaml`。它已按第 0.7 节完成验证且未通过，不应作为正式训练配置或直接延长步数。
 
 输出：
@@ -446,6 +460,23 @@ python -m discretewm_lite.train_stage1 `
 
 `--max-steps 2` 只检查链路。正式训练时去掉该参数，并根据 GPU/CPU 资源调整 batch、steps 和输出路径。
 
+较大数据量训练已提供 `configs/stage1_libritts_full.yaml`：hidden=128、batch size 16、200,000 步、每 1,000 步验证，并启用 CVQ。先准备 `data/libritts_full/manifest.csv`，再运行：
+
+```powershell
+python -m discretewm_lite.train_stage1 `
+  --config configs/stage1_libritts_full.yaml
+```
+
+每次验证都会额外原子写入 `checkpoints/stage1_train.pt`（全量配置对应各自输出目录），其中包含模型、Adam 优化器、当前步数、最佳验证损失、CVQ 平均使用率和 Python/PyTorch 随机状态。中断后继续到 YAML 规定的总步数：
+
+```powershell
+python -m discretewm_lite.train_stage1 `
+  --config configs/stage1_libritts_full.yaml `
+  --resume checkpoints/libritts_full_stage1/stage1_train.pt
+```
+
+`steps` 是最终总步数，不是新增步数；也可用 `--max-steps` 临时提高目标。续训会校验模型结构和 CVQ 设置，避免误接不同实验。恢复点为最近一次验证，DataLoader 会重新开启迭代，因此不承诺与完全不中断的运行逐批次一致。`stage1_train.pt` 只用于续训，推理仍读取 `stage1.pt` 或 `stage1_last.pt`。
+
 重点观察：验证损失、码本使用率、masked restoration accuracy。若恢复准确率长期接近随机水平，应先排查数据、码本和训练配置，不得伪造 BER。
 
 ## 7. 第二阶段训练
@@ -463,6 +494,21 @@ python -m discretewm_lite.train_stage2 --config configs/stage2.yaml
 - `results/model/stage2/train.jsonl`
 - `checkpoints/stage2.pt`
 - `checkpoints/stage2_last.pt`
+- `checkpoints/stage2_train.pt`：仅供断点续训，不用于推理
+
+较大数据量第二阶段使用 `configs/stage2_libritts_full.yaml`，默认读取全量第一阶段的最佳验证权重，项目初始预算为 50,000 步：
+
+```powershell
+python -m discretewm_lite.train_stage2 `
+  --config configs/stage2_libritts_full.yaml
+
+# 中断后从最近验证点继续到同一总步数。
+python -m discretewm_lite.train_stage2 `
+  --config configs/stage2_libritts_full.yaml `
+  --resume checkpoints/libritts_full_stage2/stage2_train.pt
+```
+
+续训会校验模型结构及来源第一阶段权重的步数。第一阶段仍保持冻结，只恢复 Manipulator 的优化器与训练进度。
 
 第二阶段尚未训练成功时，可交付第一阶段权重，但必须在报告中写明使用了最近同奇偶性码字替代，不得宣称已复现 Manipulator 的音质收益。
 
@@ -549,12 +595,14 @@ $env:DISCRETEWM_DEVICE = "cpu"
 python -m unittest discover -s discretewm_lite/tests -v
 ```
 
-当前 17 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、冻结 Encoder 时回环梯度仅到达 Decoder、奇偶分组回环公式与梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、固定选帧一致性、API 跨进程提取、异常处理。
+当前 18 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、冻结 Encoder 时回环梯度仅到达 Decoder、奇偶分组回环公式与梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、续训模型/优化器/CVQ/随机状态恢复、固定选帧一致性、API 跨进程提取、异常处理。
+
+另已完成真实两阶段续训回归：各先训练 2 步，再从 `initial_step=2` 续到第 4 步。第一阶段 best/last 均为第 4 步；第二阶段 best 为第 3 步、last 为第 4 步，训练状态中的最佳损失也正确保留。`--split test` 已用单条临时分流样本完成 PCM16 写盘重读和提取链路检查；该检查只验证分流 wiring，不计作独立测试性能。记录见 `results/model/resume_regression/summary.json` 及两阶段 JSONL。
 
 `results/model/smoke/` 保存了 CPU 上两条合成正弦训练样本、一条验证样本，两阶段各 2 步的真实 JSONL 日志。摘要为：
 
-- 17 项自动测试通过。
-- 两阶段训练、验证、权重保存和独立嵌入/提取均跑通。
+- 18 项自动测试通过。
+- 两阶段训练、验证、权重保存、断点续训和独立嵌入/提取均跑通。
 - 输入水印 `10110010`，未充分训练模型输出 `11111111`，BER=0.5。
 - 该结果仅说明工程链路可运行，**不是有效模型结果，更不能与论文表格比较**。
 - 临时烟雾权重不提交 Git，仓库当前没有正式权重。
@@ -572,12 +620,11 @@ python -m unittest discover -s discretewm_lite/tests -v
 
 ## 12. 下一步最短路径
 
-1. 当前仍没有有效正式权重。单帧诊断已排除“多帧相互干扰”和“PCM16 量化是主要丢失点”；原始权重在不替换时保留 10/12，强制反奇偶替换后仅保留 2/12，详见第 0.5 节。
-2. 论文复核表明，随机反奇偶训练和 Token 回环是本项目的扩展，不是论文明确给出的第一阶段目标。冻结 Encoder 虽能缓解码本塌缩，但精确/奇偶回环和掩码恢复加权均未通过真实水印验证，不再盲目调整损失或增加步数。
-3. 第二阶段 200 步诊断已完成。Manipulator 的 Token 预测准确率提高，但替代 Token 经 Decoder 后仍大量回到原 Token，BER 51.04%、修改位保留 3/50，因此停止扩展，详见第 0.6 节。
-4. Decoder 敏感度与全候选诊断已完成。仅启用 CVQ 虽将全局活跃码字从 27/128 提高到 85/128，但 768 个反奇偶候选仍无一产生目标重编码奇偶；因此停止延长当前 CVQ 配置，详见第 0.7 节。
-5. 若继续模型研究，应先重新核对第一阶段的输入尺度、轻量结构、数据量和训练资源与论文的差异，并以“替代 Token 能改变 Decoder 直接输出且通过重编码”为首要门槛；未通过该门槛前，不再投入第二阶段或完整联调。当前 100 条训练音频和缩减模型不能支撑论文级结论。
-6. 保留全部真实失败日志；实验权重不能替换为正式交付权重，也不能宣称论文级性能。现阶段可向 B 交付已冻结的 API 和工程联调材料，但必须明确模型性能未通过。
+1. 准备较大规模 LibriTTS 数据及按说话人划分的 `train/val/test` manifest，放入 `data/libritts_full/`，数据本体不提交 Git。
+2. 使用 `configs/stage1_libritts_full.yaml` 启动第一阶段；训练中断时通过对应 `stage1_train.pt` 续训，按验证集总损失选择 `stage1.pt`。
+3. 第一阶段完成后运行 `configs/stage2_libritts_full.yaml`，只训练 Manipulator，并使用第二阶段续训文件处理中断。
+4. 模型与参数确定后，用 `evaluate_fixed --split test` 做独立测试，保存 JSON、PCM16 音频、BER、修改位保留和 SNR。
+5. B 继续使用现有 `embed`/`extract` 签名；A 的新增续训文件不改变推理接口，正式权重路径由所选实验输出目录决定。
 
 ## 13. Git 操作：不改 main
 

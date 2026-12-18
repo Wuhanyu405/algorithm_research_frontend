@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+import random
+import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 
+from discretewm_lite.checkpoint import (
+    load_training_state,
+    restore_random_states,
+    save_training_state,
+)
 from discretewm_lite.config import ModelConfig
 from discretewm_lite.models.blocks import random_frame_mask
 from discretewm_lite.models.model import DiscreteWMLite
@@ -197,6 +205,51 @@ class CoreModelTest(unittest.TestCase):
         self.assertGreater(logits.grad.abs().sum().item(), 0.0)
         with self.assertRaises(ValueError):
             parity_restoration_loss(logits, targets, mask, masked_weight=-1.0)
+
+    def test_training_state_round_trip_restores_optimization_and_rng(self):
+        model = DiscreteWMLite(tiny_config())
+        model.quantizer.configure_cvq(enabled=True)
+        model.quantizer.average_usage.fill_(0.25)
+        optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+        model.decoder.input_projection.weight.sum().backward()
+        optimizer.step()
+        expected_weight = model.decoder.input_projection.weight.detach().clone()
+
+        random.seed(123)
+        torch.manual_seed(123)
+        with tempfile.TemporaryDirectory(dir=".") as directory:
+            path = Path(directory) / "stage1_train.pt"
+            save_training_state(
+                path,
+                model,
+                optimizer,
+                stage=1,
+                step=7,
+                best_validation_loss=1.25,
+            )
+            expected_python = random.random()
+            expected_torch = torch.rand(3)
+            payload = load_training_state(path)
+
+            model.decoder.input_projection.weight.data.zero_()
+            model.quantizer.average_usage.zero_()
+            model.load_state_dict(payload["model_state"], strict=True)
+            optimizer.load_state_dict(payload["optimizer_state"])
+            model.quantizer.average_usage.copy_(payload["quantizer_state"]["average_usage"])
+            restore_random_states(payload)
+
+            self.assertTrue(
+                torch.equal(model.decoder.input_projection.weight, expected_weight)
+            )
+            self.assertEqual(payload["step"], 7)
+            self.assertEqual(payload["best_validation_loss"], 1.25)
+            self.assertTrue(
+                torch.equal(model.quantizer.average_usage, torch.full((8,), 0.25))
+            )
+            self.assertEqual(random.random(), expected_python)
+            self.assertTrue(torch.equal(torch.rand(3), expected_torch))
+            optimizer_state = next(iter(optimizer.state.values()))
+            self.assertEqual(int(optimizer_state["step"]), 1)
 
     def test_fixed_frames_are_unique_sorted_and_reproducible(self):
         first = select_fixed_frames(300, 8, 42)

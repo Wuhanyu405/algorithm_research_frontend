@@ -42,6 +42,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--manifest", default="data/manifest.csv")
+    parser.add_argument(
+        "--split",
+        choices=("train", "val", "test"),
+        default="val",
+        help="Manifest split to evaluate; use test only after model selection",
+    )
     parser.add_argument("--output", required=True)
     parser.add_argument("--audio-dir", required=True)
     parser.add_argument("--watermark", default="10110010")
@@ -61,10 +67,10 @@ def main() -> None:
         sources = [
             Path(row["path"]) if Path(row["path"]).is_absolute() else manifest.parent / row["path"]
             for row in csv.DictReader(handle)
-            if row["split"] == "val"
+            if row["split"] == args.split
         ]
     if not sources:
-        raise RuntimeError("No validation utterances found")
+        raise RuntimeError(f"No {args.split} utterances found")
 
     desired = [int(bit) for bit in args.watermark]
     samples = []
@@ -168,7 +174,8 @@ def main() -> None:
     original_correct = sum(sample["original_correct_bits"] for sample in samples)
     watermarked_correct = sum(sample["watermarked_correct_bits"] for sample in samples)
     result = {
-        "evaluation_scope": "validation_only_not_test",
+        "evaluation_scope": f"{args.split}_fixed_position_pcm16_evaluation",
+        "split": args.split,
         "checkpoint": _relative(checkpoint, root),
         "checkpoint_step": metadata.get("step"),
         "manipulator_trained": metadata["manipulator_trained"],
