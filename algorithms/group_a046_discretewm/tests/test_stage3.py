@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from contextlib import closing
+from werkzeug.test import EnvironBuilder
 
 import numpy as np
 
@@ -102,9 +104,13 @@ class ProtocolTest(unittest.TestCase):
 class StageThreeHttpTest(unittest.TestCase):
     @staticmethod
     def post(client, raw, params):
-        return client.post("/api/process", data={
-            "method_id":METHOD_ID, "input_file":(io.BytesIO(raw),"input.wav"), "parameters":json.dumps(params),
-        })
+        with closing(EnvironBuilder(path="/api/process", method="POST", data={
+            "method_id": METHOD_ID, "input_file": (io.BytesIO(raw), "input.wav"),
+            "parameters": json.dumps(params),
+        })) as builder:
+            environ = builder.get_environ()
+            with environ["wsgi.input"]:
+                return client.open(environ, buffered=True)
 
     def test_robustness_reports_actual_crop_failure_and_artifacts(self):
         app = create_app()

@@ -19,6 +19,23 @@ from werkzeug.exceptions import BadRequest, HTTPException, RequestEntityTooLarge
 
 from experiments.http_analysis import analyze
 from watermark import ModelCheckpointError, ModelContractError, WatermarkPipeline
+from watermark.baseline import SAMPLE_RATE, _read_wav
+from stage4.sync_qim import search, select, dense_fallback
+
+
+def sync_report(source, width, strength, mode):
+    if width not in (8, 32) or mode not in ("coarse", "dense"):
+        raise ValueError("同步研究模式支持 8/32 位与粗细/致密搜索。")
+    samples = _read_wav(source)
+    if len(samples) > 8 * SAMPLE_RATE:
+        raise ValueError("同步搜索研究模式仅支持最长 8 秒音频，请先截取含水印片段。")
+    tick = time.perf_counter()
+    phases = search(samples, width, strength)
+    coarse = select(phases, width, .90)
+    report = dense_fallback(samples, width, strength, phases, .90) if mode == "dense" else coarse
+    return {**report, "watermark": report["decoded_bits"], "bit_length": width,
+            "backend": "baseline", "sync_mode": mode, "threshold": .90,
+            "search_ms": (time.perf_counter() - tick) * 1000}
 
 METHOD_ID = "group_a046_discretewm"
 UPLOAD_LIMIT = 5 * 1024 * 1024
@@ -137,13 +154,17 @@ def create_app(allowed_origins=None):
             if not isinstance(params, dict):
                 return jsonify(error="parameters 须是 JSON 对象。"), 400
             operation = params.get("operation", "embed_extract")
-            if operation not in ("embed_extract", "extract", "robustness"):
+            if operation not in ("embed_extract", "extract", "robustness", "sync_extract"):
                 return jsonify(error="运行模式无效。"), 400
             if "checkpoint_path" in params:
                 return jsonify(error="模型权重路径由服务端 A046_CHECKPOINT_PATH 配置。"), 400
             backend = params.get("backend", "baseline")
-            if operation == "robustness" and backend != "baseline":
-                return jsonify(error="现场鲁棒性分析使用 DCT-QIM 基线。"), 400
+            if operation in ("robustness", "sync_extract") and backend != "baseline":
+                return jsonify(error="失真分析和同步搜索只适用于 DCT-QIM 基线。"), 400
+            if backend == "discretewm_lite":
+                checkpoint = os.environ.get("A046_CHECKPOINT_PATH")
+                if not checkpoint or not Path(checkpoint).is_file():
+                    raise ModelCheckpointError("成员 A 正式训练权重尚未配置。")
             options = {
                 "seed": params.get("seed", 42),
                 "position_mode": params.get("position_mode", "fixed"),
@@ -151,7 +172,7 @@ def create_app(allowed_origins=None):
                     os.environ.get("A046_CHECKPOINT_PATH") if backend == "discretewm_lite" else None
                 ),
             }
-            pipeline = WatermarkPipeline(backend, strength=params.get("strength"))
+            pipeline = WatermarkPipeline(backend, strength=None if backend == "discretewm_lite" else params.get("strength"))
             source_bytes = upload.stream.read(UPLOAD_LIMIT + 1)
             if len(source_bytes) > UPLOAD_LIMIT:
                 return jsonify(error="音频文件不能超过 5 MiB。"), 413
@@ -171,6 +192,13 @@ def create_app(allowed_origins=None):
                         report["robustness"] = analysis
                         message = ("失真后成功恢复水印。"
                                    if analysis["metrics"]["complete_recovery"] else "失真后未能恢复完整水印。")
+                elif operation == "sync_extract":
+                    bit_length = params.get("bit_length", "8")
+                    if not str(bit_length).isascii() or not str(bit_length).isdigit():
+                        return jsonify(error="水印长度须为正整数。"), 400
+                    report = sync_report(source, int(bit_length), pipeline.strength, params.get("sync_mode", "coarse"))
+                    result = "已恢复并通过校验" if report["valid"] else "未恢复可信水印"
+                    message = f"同步搜索（研究）：{result}，耗时 {report['search_ms']:.1f} ms。"
                 else:
                     bit_length = params.get("bit_length", "8")
                     if not str(bit_length).isascii() or not str(bit_length).isdigit():
@@ -201,10 +229,10 @@ def create_app(allowed_origins=None):
             return jsonify(error=str(problem)), 400
         except (ModelCheckpointError, ImportError) as problem:
             app.logger.warning("DiscreteWM Lite backend unavailable: %s", problem)
-            return jsonify(error="DiscreteWM Lite 无法运行，请检查服务端模型、权重和接口配置。"), 503
+            return jsonify(error="DiscreteWM Lite 无法运行：成员 A 正式训练权重或模型依赖/接口尚未配置或验证。"), 503
         except ModelContractError:
             app.logger.exception("DiscreteWM Lite backend contract failure")
-            return jsonify(error="DiscreteWM Lite 无法运行，请检查服务端模型、权重和接口配置。"), 503
+            return jsonify(error="DiscreteWM Lite 无法运行：成员 A 正式训练权重或模型依赖/接口尚未配置或验证。"), 503
         except OSError:
             app.logger.exception("Audio processing I/O failure")
             return jsonify(error="服务无法读写本次音频，请稍后重试。"), 500

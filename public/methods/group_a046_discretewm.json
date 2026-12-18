@@ -4,10 +4,10 @@
   "title": "语音离散量化水印",
   "english": "Speech Watermarking with Discrete Quantization",
   "category": "内容水印",
-  "summary": "嵌入或提取语音水印，试听失真前后的实际输出并查看恢复结果。",
-  "description": "A046 组以 Ji 等人在 AAAI 2025 发表的 DiscreteWM 为研究对象。本页面接入成员 B 实现的 DCT-QIM CPU 基线，在频带能量比的离散量化索引中编码水印。输入为 24 kHz、单声道、16 位 PCM WAV。较短、安静或频谱单一的音频可能没有足够载体。提取需使用相同量化步长和载荷长度，当前版本要求与嵌入时的音频起点对齐。",
+  "summary": "真实语音嵌入、提取、失真实验，以及可选同步恢复研究。",
+  "description": "A046 研究 AAAI 2025 DiscreteWM。默认 DCT-QIM 是成员 B 的稳定 CPU 基线，支持 8/32 位。可选同步研究模式适用于该基线的 8 秒以内含水印片段。成员 A 的 DiscreteWM Lite 是另一模型，正式权重未提供时明确报不可用。成员 B 独立的 TinySpectralVQ 学习研究通过离线工具复测，不属于在线基线。输入为 24 kHz、单声道、PCM16 WAV。",
   "team": "A046",
-  "version": "0.3.0",
+  "version": "5.0.0",
   "runtime": "Python · CPU",
   "inputs": [
     {
@@ -24,6 +24,24 @@
     }
   ],
   "parameters": [
+    {
+      "name": "backend",
+      "label": "算法选择",
+      "type": "select",
+      "default": "baseline",
+      "required": true,
+      "options": [
+        {
+          "value": "baseline",
+          "label": "DCT-QIM（稳定基线）"
+        },
+        {
+          "value": "discretewm_lite",
+          "label": "成员 A DiscreteWM Lite（需正式模型权重）"
+        }
+      ],
+      "help": "B 的 TinySpectralVQ 为离线研究；成员 A 无正式权重时会报错，绝不静默切换。"
+    },
     {
       "name": "operation",
       "label": "运行模式",
@@ -42,8 +60,30 @@
         {
           "value": "robustness",
           "label": "嵌入并测试失真"
+        },
+        {
+          "value": "sync_extract",
+          "label": "同步提取（基线研究，≤8 秒）"
         }
       ]
+    },
+    {
+      "name": "sync_mode",
+      "label": "同步搜索范围",
+      "type": "select",
+      "default": "coarse",
+      "required": true,
+      "options": [
+        {
+          "value": "coarse",
+          "label": "粗细搜索"
+        },
+        {
+          "value": "dense",
+          "label": "粗细搜索＋致密回退"
+        }
+      ],
+      "help": "仅同步提取时使用。致密回退更慢，研究结果不能视作所有语音的恢复保证。"
     },
     {
       "name": "watermark",
@@ -79,7 +119,7 @@
       "max": 0.85,
       "step": 0.01,
       "required": true,
-      "help": "提取时使用嵌入时的值。较大的步长可能增加失真。"
+      "help": "基线提取必须与嵌入时相同；成员 A 模型不使用量化步长。"
     },
     {
       "name": "attack",

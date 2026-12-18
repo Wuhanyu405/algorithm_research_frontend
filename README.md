@@ -1,6 +1,6 @@
 # A046 组语音水印项目
 
-## Windows 正式工程（第四阶段 4.0.0）
+## Windows 正式工程（第五阶段 5.0.0）
 
 本组仓库：https://github.com/Wuhanyu405/algorithm_research_frontend
 
@@ -8,13 +8,13 @@
 - 成员 A：`feature/discretewm-model-A`（本次未修改）
 - 成员 B：`feature/baseline-system-B`
 
-在仓库根目录双击或从终端运行 `start_backend.bat`、`start_frontend.bat`，分别打开两个窗口；测试运行 `run_tests.bat`。后端 http://127.0.0.1:8000/healthz ，前端 http://127.0.0.1:5173 。PyCharm 打开本仓库目录，解释器选择仓库外的 `<项目虚拟环境>\Scripts\python.exe`。
+在仓库根目录双击 `start_demo_local.bat`，或从终端运行 `start_backend.bat`、`start_frontend.bat`，分别打开两个窗口；测试运行 `run_tests.bat`。后端 http://127.0.0.1:8000/healthz ，前端 http://127.0.0.1:5173 。PyCharm 打开本仓库目录，解释器选择仓库外的 `<项目虚拟环境>\Scripts\python.exe`。
 
 脚本默认使用仓库相邻的 `A046_DiscreteWM.venv`；也可以设置 `A046_PYTHON` 指定解释器。前端使用 Node 22 LTS、pnpm 10.12.4 和原有 pnpm-lock.yaml；不生成 package-lock.json。首次安装基础 Python 依赖：`"<项目虚拟环境>\Scripts\python.exe" -m pip install -r algorithms/group_a046_discretewm/requirements.txt`。前端首次安装：`corepack pnpm@10.12.4 install --frozen-lockfile`。
 
 原始数据仅保存在本地 data/（Git 忽略），公开仓库保留少量 public/samples 真人演示、来源许可及实验汇总。要重现实验数据，参见 prepare_libritts.py 和 prepare_official_libritts.py；文档中 data/ 和大型 CSV 的链接指向本地实验文件，未随 Git 提交。阶段包原样保存在仓库外 archives/ 和 staging-stage3/。
 
-当前可用的是成员 B 的 DCT-QIM 基线。原论文完整方法、研究用 VQ-STFT、公开 WavMark 对照、成员 A 的 DiscreteWM Lite 是不同实现；未提供成员 A 模块/权重时服务返回 503，禁止将基线结果冒充模型推理。第四阶段离线研究新增 DCT-QIM 粗细/致密同步搜索、TinySpectralVQ 原理模型和部署预检，网页仍使用稳定基线。
+当前可用的是成员 B 的 DCT-QIM 基线。原论文完整方法、研究用 VQ-STFT、公开 WavMark 对照、成员 A 的 DiscreteWM Lite 是不同实现；未提供成员 A 模块/权重时服务返回 503，禁止将基线结果冒充模型推理。第四阶段离线研究新增 DCT-QIM 粗细/致密同步搜索、TinySpectralVQ 原理模型和部署预检，网页默认使用稳定基线，并可选择有耗时报告的同步恢复研究模式。成员 A 源码已经交接，正式权重仍待验收。
 
 
 本组研究 DiscreteWM，即 Ji 等人发表于 AAAI 2025 的 [Speech Watermarking with Discrete Intermediate Representations](https://ojs.aaai.org/index.php/AAAI/article/view/34600)。论文把语音映射为量化 Token 后编码水印。成员 B 的阶段交付采用 DCT 频带能量比的量化索引调制（QIM），提供独立可运行的 CPU 基线、实验和课程前端接入。成员 A 负责轻量神经网络模型与训练。第二阶段增加了统一文件接口、落盘校验、真人语料批量实验、质量指标和独立绘图。
@@ -27,14 +27,14 @@
 | 成员 B | CPU 基线、实验、统一前端、仓库整合与云部署 |
 | 运行环境 | Windows Python 3.13.9、Node.js 22.24.0 LTS；具体依赖见 requirements-windows-lock.txt |
 | 课程上游 | [统一前端](https://github.com/lym-lab/algorithm_research_frontend) |
-| 当前仓库状态 | 第四阶段 4.0.0，已整合正式 Fork 的成员 B 分支 |
+| 当前仓库状态 | 第五阶段 5.0.0，成员 B 分支 |
 
 ## 第四阶段入口
 
 - [第四阶段说明](STAGE4_README.md)、[同步及学习研究结果](docs/stage4/REPORT_MATERIALS.md)、[成员 A 接入](docs/stage4/MEMBER_A_HANDOFF.md)、[Linux 部署](docs/stage4/DEPLOYMENT.md)、[Windows 独立实测](docs/stage4/WINDOWS_VALIDATION.md)。
 - 新克隆 Windows 环境：`python -m venv .venv`，`.venv\Scripts\python.exe -m pip install -r algorithms/group_a046_discretewm/requirements.txt`，`corepack pnpm@10.12.4 install --frozen-lockfile`。运行两个 bat 或 `run_tests.bat`。也支持设置 `A046_PYTHON` 为外部独立解释器绝对路径。FFmpeg、Node 22 LTS、Git 应可从 PATH 调用。
 - 语料使用 [Stage 3 数据来源/清单](docs/stage3/data-provenance/README.md)。对照研究需要 OpenSLR LibriTTS 和可选官方 WavMark 权重，组内 ZIP 和研究权重另行交接。将训练/验证 ZIP 分别解压至工作目录，按其 manifest.csv 的相对路径使用。完整训练数据、研究权重、构建归档与逐条大 CSV 不进入公开提交。公开统计来自 Work 阶段四交付，独立 Windows 复测见下文。
-- `stage4.sync_qim` 的 `fixed/search/select/dense_fallback` 为研究入口，8/32 位且输入 24 kHz 单声道。致密扫描仍需独立误报校准。`research.learned_discrete` 的模型固定 8 位、0.64 秒，属于 B 的原理实验；成员 A 接口仍为 `discretewm_lite.api`，等真实源码及权重再验收。
+- `stage4.sync_qim` 的 `fixed/search/select/dense_fallback` 为研究入口，8/32 位且输入 24 kHz 单声道。致密扫描仍需独立误报校准。`research.learned_discrete` 的模型固定 8 位、0.64 秒，属于 B 的原理实验；成员 A 接口仍为 `discretewm_lite.api`，源码可独立预检，等待正式权重验收。
 
 ## 第三阶段快速入口
 
@@ -133,6 +133,6 @@ PESQ 单独安装。Linux 编译源包时可用 `CC=gcc python -m pip install -r
 - [联调和部署记录](docs/integration.md)
 - [录音来源及许可](docs/audio-sources.md)
 
-质量和鲁棒性说明见实验记录。当前没有起点同步搜索，截去音频开头会影响提取。当前水印以短标记和校验码判断有效性，适合课程实验演示。结果文件保留最多 20 分钟，超过结果缓存上限时会提前淘汰。取消前端等待时，服务端可能完成已开始的 CPU 运算。
+质量和鲁棒性说明见实验记录。固定位置默认解码可能受起点裁剪影响；可使用同步恢复研究模式，搜索最多 8 秒音频。当前水印以短标记和校验码判断有效性，适合课程实验演示。结果文件保留最多 20 分钟，超过结果缓存上限时会提前淘汰。取消前端等待时，服务端可能完成已开始的 CPU 运算。
 
-本次仅准备成员 B 本地提交，不 push、不创建 PR。成员真实姓名和外部 HTTPS 部署地址尚未提供；验收前按组内安排补充。
+第五阶段支持仅本地监听的 SSH 隧道演示。安装和运行说明见 [第五阶段演示指南](docs/stage5/DEMO.md)。
