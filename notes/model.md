@@ -57,17 +57,17 @@
 
 ## 4. 环境与安装
 
-以下命令都从**算法根目录**执行，也就是包含 `discretewm_lite/` 和 `configs/` 的仓库根目录。
+以下命令都在 **Windows PowerShell** 中从**算法根目录**执行，也就是包含 `discretewm_lite/` 和 `configs/` 的仓库根目录。
 
-```bash
+```powershell
 # 1. 确认不在 main 上开发。
-git switch feature/discretewm-model
+git switch feature/discretewm-model-A
 
-# 2. 创建环境。Python 3.10/3.11 是组内约定建议；当前工程测试也使用 Python 3.12 跑通。
-python3 -m venv .venv
-source .venv/bin/activate
+# 2. 创建环境。当前固定依赖已在 Windows / Python 3.13.9 上验证。
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 
-# 3. 安装 A 的独立依赖。CUDA 版 PyTorch 应按实际机器从 PyTorch 官方源安装。
+# 3. 安装 A 的独立依赖。当前清单固定为本次 CPU 验证版本。
 python -m pip install -r requirements-model.txt
 
 # 4. 检查接口是否能独立导入。
@@ -76,8 +76,8 @@ python -c "from discretewm_lite.api import embed, extract; print('API import OK'
 
 不要把 `.venv`、数据集或账号密钥提交到 Git。CPU 推理可显式设置：
 
-```bash
-export DISCRETEWM_DEVICE=cpu
+```powershell
+$env:DISCRETEWM_DEVICE = "cpu"
 ```
 
 可选值为 `auto`、`cpu`、`cuda` 或具体 PyTorch 设备；默认 `auto`，代码没有写死 CUDA。
@@ -107,7 +107,7 @@ data:
 
 ## 6. 第一阶段训练
 
-```bash
+```powershell
 python -m discretewm_lite.train_stage1 --config configs/stage1.yaml
 ```
 
@@ -128,10 +128,10 @@ python -m discretewm_lite.train_stage1 --config configs/stage1.yaml
 
 先做工程检查：
 
-```bash
-python -m discretewm_lite.train_stage1 \
-  --config configs/stage1.yaml \
-  --device cpu \
+```powershell
+python -m discretewm_lite.train_stage1 `
+  --config configs/stage1.yaml `
+  --device cpu `
   --max-steps 2
 ```
 
@@ -143,7 +143,7 @@ python -m discretewm_lite.train_stage1 \
 
 第一阶段权重存在且验证链路正常后运行：
 
-```bash
+```powershell
 python -m discretewm_lite.train_stage2 --config configs/stage2.yaml
 ```
 
@@ -190,13 +190,13 @@ print("BER:", ber)
 
 命令行等价形式：
 
-```bash
-python -m discretewm_lite.infer embed \
-  samples/input.wav outputs/wm.wav 10110010 \
+```powershell
+python -m discretewm_lite.infer embed `
+  samples/input.wav outputs/wm.wav 10110010 `
   --checkpoint checkpoints/stage2.pt --seed 42 --position-mode fixed
 
-python -m discretewm_lite.infer extract \
-  outputs/wm.wav 8 \
+python -m discretewm_lite.infer extract `
+  outputs/wm.wav 8 `
   --checkpoint checkpoints/stage2.pt --seed 42 --position-mode fixed
 ```
 
@@ -225,8 +225,9 @@ python -m discretewm_lite.infer extract \
 
 ## 10. 验证命令与当前真实结果
 
-```bash
-DISCRETEWM_DEVICE=cpu python -m unittest discover -s discretewm_lite/tests -v
+```powershell
+$env:DISCRETEWM_DEVICE = "cpu"
+python -m unittest discover -s discretewm_lite/tests -v
 ```
 
 当前 8 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、固定选帧一致性、API 跨进程提取、异常处理。
@@ -260,8 +261,8 @@ DISCRETEWM_DEVICE=cpu python -m unittest discover -s discretewm_lite/tests -v
 
 ## 13. Git 操作：不改 main
 
-```bash
-# 查看当前分支，应为 feature/discretewm-model
+```powershell
+# 查看当前分支，应为 feature/discretewm-model-A
 git branch --show-current
 
 # 只添加 A 的范围，避免把 B 的前端或共享文件带入提交
@@ -270,7 +271,7 @@ git add discretewm_lite configs requirements-model.txt notes/model.md results/mo
 git commit -m "feat: implement lightweight DiscreteWM model pipeline"
 
 # 第一次推送自己的分支；不会推送 main
-git push -u origin feature/discretewm-model
+git push -u origin feature/discretewm-model-A
 ```
 
 共享 README、前端配置和 HTTP 服务由 B 合并。接口如需变更，先通知 B；不要直接在 `main` 上修复或提交。
