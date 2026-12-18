@@ -151,3 +151,16 @@ LOCAL_INTEGRATION_REPORT.md
 *.pickle
 *.bin
 *.gguf
+
+# Stage 4 local evidence and archives
+/docs/stage4/artifacts/
+/docs/stage4/logs/
+/docs/stage4/results/sync_trials.csv
+/RESUME_TASKS.md
+/STAGE4_LOCAL_INTEGRATION_REPORT.md
+/STAGE4_TEST_REPORT.md
+/GITHUB_PUSH_REPORT.md
+*.pem
+*.key
+*.pfx
+*.p12

@@ -37,3 +37,7 @@ IDE 的解释器选择需在界面确认；终端已验证该环境独立、基�
 - 重新安装依赖时使用 requirements-windows-lock.txt 复现本机版本；前端运行 `corepack pnpm@10.12.4 install --frozen-lockfile`，不运行 npm install。
 
 本次仅保存本地 Git 提交。不要自行 push、向老师发 PR 或修改成员 A 分支。完整现场见上一级 LOCAL_INTEGRATION_REPORT.md 和 RESUME_TASKS.md。
+
+## 第四阶段
+
+`start_backend.bat` 现走 `deploy.stage4.serve`，新增 `/readyz`，默认允许本地 Vite origin。新克隆可以使用仓库内 `.venv`，既有独立环境继续通过原默认位置或 `A046_PYTHON` 选择。科研同步和学习型对照入口见根 README。

@@ -35,7 +35,7 @@ FIELDS = (
     "minimum_votes_per_slot", "detector_available", "false_accept",
     "requested_bps", "embedded_bps", "recovered_bps", "sync_bits", "crc_bits", "packet_bits",
     "raw_carrier_slots", "redundant_carrier_slots", "full_packet_repeats_theoretical", "used_carriers",
-    "snr_db", "pesq_wb", "pesq_status", "pesq_error", "embed_ms", "extract_ms", "embed_rtf", "extract_rtf",
+    "snr_db", "pesq_wb", "pesq_status", "pesq_error", "embed_ms", "attack_ms", "extract_ms", "embed_rtf", "extract_rtf",
     "rms_dbfs", "centroid_hz", "band_450_2850_fraction",
 )
 
@@ -200,12 +200,14 @@ def evaluate_trial(shared, conditions, backend, source, original, message, work,
             yield {**row, "status": "detector_unavailable"}
             continue
         target, samples = (source, original) if is_control else (marked, saved)
+        attack_started = time.perf_counter()
         try:
             processed, actual = attacks.apply(attack, target, attacked, samples)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            row["attack_ms"] = (time.perf_counter() - attack_started) * 1000
             yield {**row, **faults(exc, "attack")}
             continue
-        row.update(attack_applied=1, **actual)
+        row.update(attack_applied=1, attack_ms=(time.perf_counter() - attack_started) * 1000, **actual)
         tick = time.perf_counter()
         try:
             decoded = backend.extract(processed, len(message), shared["selection_seed"])
