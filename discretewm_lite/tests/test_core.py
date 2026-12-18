@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import unittest
+
+import torch
+
+from discretewm_lite.config import ModelConfig
+from discretewm_lite.models.blocks import random_frame_mask
+from discretewm_lite.models.model import DiscreteWMLite
+from discretewm_lite.selection import manipulate_tokens, select_fixed_frames
+
+
+def tiny_config() -> ModelConfig:
+    return ModelConfig(
+        hidden_dim=16, codebook_dim=8, num_codes=8, num_res_blocks=1,
+        transformer_layers=1, transformer_heads=4, transformer_ff_dim=32,
+    )
+
+
+class CoreModelTest(unittest.TestCase):
+    def test_stft_round_trip(self):
+        model = DiscreteWMLite(tiny_config())
+        waveform = torch.randn(2, 24_000) * 0.1
+        magnitude, phase = model.stft(waveform)
+        restored = model.stft.inverse(magnitude, phase, waveform.shape[-1])
+        self.assertEqual(restored.shape, waveform.shape)
+        self.assertLess((restored - waveform).abs().max().item(), 2e-5)
+
+    def test_forward_shapes_and_gradients(self):
+        model = DiscreteWMLite(tiny_config())
+        waveform = torch.randn(2, 4_000, requires_grad=True)
+        frames = model.stft(waveform)[0].shape[1]
+        mask = random_frame_mask(2, frames, 0.25, waveform.device)
+        output = model(waveform, mask)
+        self.assertEqual(output["indices"].shape, (2, frames))
+        self.assertEqual(output["localizer_logits"].shape, (2, frames))
+        loss = (
+            output["reconstructed"][mask].square().mean()
+            + output["codebook_loss"] + output["commitment_loss"]
+            + output["localizer_logits"].square().mean()
+            + output["restorer_logits"].square().mean()
+        )
+        loss.backward()
+        self.assertIsNotNone(model.encoder.backbone.input_projection.weight.grad)
+
+    def test_reconstruction_gradient_reaches_encoder_through_vq(self):
+        model = DiscreteWMLite(tiny_config())
+        waveform = torch.randn(1, 4_000)
+        magnitude, _ = model.stft(waveform)
+        encoded = model.encode(magnitude)
+        token_ids = encoded["indices"]
+        mask = torch.zeros_like(token_ids, dtype=torch.bool)
+        mask[0, :3] = True
+        reconstructed = model.decode_tokens(
+            token_ids, magnitude, mask, encoded["quantized"]
+        )
+        reconstructed[mask].square().mean().backward()
+        gradient = model.encoder.backbone.input_projection.weight.grad
+        self.assertIsNotNone(gradient)
+        self.assertGreater(gradient.abs().sum().item(), 0.0)
+
+    def test_decoder_preserves_unmasked_frames(self):
+        model = DiscreteWMLite(tiny_config())
+        waveform = torch.randn(1, 4_000)
+        magnitude, _ = model.stft(waveform)
+        token_ids = model.encode(magnitude)["indices"]
+        mask = torch.zeros_like(token_ids, dtype=torch.bool)
+        mask[0, :3] = True
+        reconstructed = model.decode_tokens(token_ids, magnitude, mask)
+        self.assertTrue(torch.equal(reconstructed[~mask], magnitude[~mask]))
+
+    def test_manipulator_forward_and_parity_constraint(self):
+        model = DiscreteWMLite(tiny_config())
+        token_ids = torch.tensor([[0, 1, 2, 3, 4, 5]])
+        mask = torch.tensor([[False, True, False, True, False, False]])
+        logits = model.manipulator(token_ids, mask)
+        self.assertEqual(logits.shape, (1, 6, 8))
+        for use_manipulator in (False, True):
+            changed = manipulate_tokens(model, token_ids, [0, 2, 4], "101", use_manipulator)
+            self.assertEqual((changed[0, [0, 2, 4]] % 2).tolist(), [1, 0, 1])
+            self.assertTrue(torch.equal(changed[0, [1, 3, 5]], token_ids[0, [1, 3, 5]]))
+
+    def test_fixed_frames_are_unique_sorted_and_reproducible(self):
+        first = select_fixed_frames(300, 8, 42)
+        second = select_fixed_frames(300, 8, 42)
+        different = select_fixed_frames(300, 8, 43)
+        self.assertEqual(first, second)
+        self.assertNotEqual(first, different)
+        self.assertEqual(first, sorted(set(first)))
+        self.assertEqual(len(first), 8)
+        with self.assertRaises(ValueError):
+            select_fixed_frames(4, 8, 42)
+
+
+if __name__ == "__main__":
+    unittest.main()
