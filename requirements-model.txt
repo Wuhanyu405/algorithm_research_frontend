@@ -1,0 +1,5 @@
+# Python 3.10/3.11 recommended by the team; CPU and CUDA PyTorch are both supported.
+torch>=2.2,<3.0
+numpy>=1.26,<3.0
+scipy>=1.11,<2.0
+PyYAML>=6.0,<7.0
