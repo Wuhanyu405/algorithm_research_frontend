@@ -36,6 +36,7 @@
 | 实验 | 权重步数 | BER | 完整正确样本 | 修改位保留 | SNR（dB） |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 原始第一阶段 1000 步 | best 400 | 51.04%（47/96 正确） | 0/12 | 3/50 | 31.7216 / 26.8980 |
+| 原始训练目标 + CVQ 的 400 步对照 | best 250 | 52.08%（46/96 正确） | 0/12 | 7/54 | 29.8795 / 25.4873 |
 | 加入替换 Token 的 200 步对照 | 200 | 46.88%（51/96 正确） | 0/12 | 0/48 | 29.4580 / 25.0319 |
 | 替换 Token + 可微 Token 回环 | best 100 | 50.00%（48/96 正确） | 0/12 | 0/48 | 28.3388 / 24.0758 |
 | 替换 Token + 可微 Token 回环 | last 200 | 50.00%（48/96 正确） | 0/12 | 7/48 | 27.7772 / 23.7827 |
@@ -70,6 +71,67 @@ CVQ 固定验证的 logit 最小值仍为 0.1058，所以全部输出 1 是阈�
 
 加权实验的固定验证 logit 范围为 -0.5002 至 -0.0744，目标 0 和目标 1 的平均 logit 分别为 -0.2245 和 -0.2380，仍未形成有效区分，只是常数预测从其他实验的全 1 变为全 0。修改位保留数量有所增加，但两组需要修改的目标位总数不同，且 BER、掩码帧准确率和 SNR 均未改善，因此**该诊断未通过，不扩展为 200 步**。完整记录见 `results/model/stage1_masked_restoration_diagnostic/` 和 `results/model/restorer_diagnostic/summary.json`。
 
+### 0.5 单帧重建与回环梯度诊断
+
+为排除多帧同时重建的相互干扰，`discretewm_lite.diagnose_single_frame` 对每条验证音频只重建一个固定选中帧，并分别测量 Decoder 输出频谱、内存 iSTFT/STFT 回读和 PCM16 写盘重读。原始 best 400 权重与冻结 Encoder 的奇偶回环 50 步权重结果如下；每格均为 12 次单帧实验的计数。
+
+| 权重与条件 | Decoder 直接精确 Token | PCM16 后精确 Token | Decoder 直接奇偶正确 | PCM16 后奇偶正确 | 直接 / 内存回读同 Token | 内存 / PCM16 同 Token |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 原始 best 400：不替换 | 10/12 | 10/12 | 10/12 | 10/12 | 12/12 | 12/12 |
+| 原始 best 400：强制反奇偶替换 | 0/12 | 0/12 | 2/12 | 2/12 | 12/12 | 12/12 |
+| 冻结奇偶回环 50：不替换 | 5/12 | 9/12 | 10/12 | 11/12 | 7/12 | 12/12 |
+| 冻结奇偶回环 50：强制反奇偶替换 | 0/12 | 0/12 | 2/12 | 1/12 | 7/12 | 12/12 |
+
+原始权重的单帧结果表明，PCM16 量化不是主要丢失点；Decoder 在替换 Token 后仍倾向恢复原 Token 对应的频谱。训练代码中，被替换 Token 的帧仍以原始频谱和原始波形计算重建损失，这与“让重建音频表达新 Token 奇偶性”的目标存在直接冲突。原始权重单帧替换后的 Restorer 正确数为 0/12，但它与重编码奇偶一致为 10/12，也说明不能把全部问题归咎于 Restorer。
+
+此前回环损失只 detach 码本，没有冻结 Encoder，因而可以通过改变 Encoder 降低精确 Token 回环难度。新增 `token_cycle_freeze_encoder=true` 后，回环梯度仍能到达 Decoder，但不更新 Encoder。第 50 步验证 perplexity 从未冻结精确回环的 2.8605 提高到 9.1202，说明塌缩有所缓解；这只是机制诊断，不代表水印性能提升。
+
+在冻结 Encoder 的基础上，又将精确 128 类 Token 回环改为按偶数/奇数码字分组边缘化的二分类回环，进行同步数单变量对照：
+
+| 冻结 Encoder 的 50 步实验 | 回环损失 | 回环准确率 | perplexity | 掩码恢复准确率 | BER | 修改位保留 | SNR 平均 / 最低（dB） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 精确 Token 回环 | 4.8426 | 21.04% | 9.1202 | 51.84% | 48.96%（49/96 正确） | 2/49 | 28.5053 / 24.1713 |
+| 奇偶分组回环 | 0.6931 | 48.76% | 11.0723 | 49.61% | 46.88%（51/96 正确） | 6/51 | 28.5006 / 24.1716 |
+
+奇偶回环损失接近二分类随机水平，单帧替换保留仍未改善，且两组均无完整正确样本。BER 的小幅变化不足以证明有效学习，因此不扩展为 200 步。结果保存在 `results/model/single_frame_original/`、`results/model/single_frame_parity_cycle/`、`results/model/stage1_frozen_cycle_diagnostic/` 和 `results/model/stage1_parity_cycle_diagnostic/`。
+
+### 0.6 论文训练流程复核与第二阶段诊断
+
+重新核对正文式（1）—（4）及附录 A.3 后，论文第一阶段明确包含掩码重建、VQ、Localizer 和 Restorer；第二阶段才训练 Manipulator，按未掩码 Token 上下文预测原 Token 分布，再在指定奇偶集合中采样。**论文没有描述本轻量实现自行添加的随机反奇偶训练或 Token 回环损失。** 因此，第 0.5 节发现的监督冲突来自当前扩展实验，不能归咎于论文；同时，最近同奇偶码字只是本项目的对接 fallback，不能用它替代 Manipulator 来完整评价论文方法。
+
+基于原始 best 400 第一阶段权重，已补做 200 步第二阶段诊断。best 150 的验证损失为 0.8026、掩码 Token 准确率为 66.47%；last 200 的损失为 0.8239、准确率为 69.37%，但最佳权重按验证损失仍选择 150。两个权重的实际替换选择完全相同。
+
+| 第二阶段权重 | BER | 完整正确样本 | 修改位保留 | Restorer 与重编码一致 | SNR 平均 / 最低（dB） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| best 150 | 51.04%（47/96 正确） | 0/12 | 3/50 | 91/96 | 31.5805 / 26.8803 |
+| last 200 | 51.04%（47/96 正确） | 0/12 | 3/50 | 91/96 | 31.5805 / 26.8803 |
+
+在 50 个必须改变奇偶性的位上，Manipulator 的选择全部不同于最近同奇偶 fallback，证明此次评估确实走了第二阶段路径。主要替换为 116→41 和 41→116：前者 31 次全部重编码回 116；后者 15 次中有 13 次重编码回 41，两组保留数均为 0。说明当前 Decoder 对这些替代 Token 不具备可用的奇偶保持能力。该诊断不扩展为 1000 步，完整记录位于 `results/model/stage2_original_best400_diagnostic/`。
+
+### 0.7 Decoder Token 敏感度、码字覆盖与全候选诊断
+
+新增 `diagnose_decoder_sensitivity`，在同一验证帧上比较原 Token 与最近反奇偶 Token 的 Decoder 直接输出。`single_frame` 只掩码该帧；`all_masked` 掩码全部帧，用于移除频谱上下文。后者超出训练掩码比例 0.1—0.5，**只能用于机制定位，不是性能指标**。`relative_replacement_log_l1` 是“替换前后预测频谱的平均 L1 变化 / 原 Token 重建误差”的逐样本比值，再对 12 条验证音频取平均。
+
+| 权重与条件 | 平均替换频谱 L1 | 平均原重建误差 | 平均相对变化 | 替换后奇偶正确 | 替换后回到原 Token |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 原始 best 400：单帧 | 0.0101341 | 0.1190728 | 9.1071% | 2/12 | 10/12 |
+| 原始 best 400：全掩码 | 0.0335099 | 0.1511515 | 21.2903% | 2/12 | 10/12 |
+| 原始目标 + CVQ best 250：单帧 | 0.0008977 | 0.1102643 | 0.9748% | 0/12 | 7/12 |
+| 原始目标 + CVQ best 250：全掩码 | 0.0052802 | 0.1994969 | 2.9177% | 3/12 | 6/12 |
+
+原始 best 400 在 183,749 个训练帧上仅使用 27/128 个码字，全局 perplexity 为 2.6587。单帧诊断中的替换码字 91、42、118、30 在训练集中的出现次数分别为 39、7、0、0，说明最近反奇偶 fallback 会选择极少训练或从未训练的码字。
+
+为隔离这一因素，`configs/stage1_cvq_reconstruction_diagnostic.yaml` 保持原始训练目标、模型结构和数据不变，关闭随机反奇偶与 Token 回环，只启用 CVQ，训练预算为 400 步；最佳验证总损失出现在第 250 步。该权重在训练集上的活跃码字增加到 85/128，全局 perplexity 增加到 9.5342，且本次 12 个替换码字都在训练集中出现过。然而其单帧替换后奇偶正确为 0/12，完整验证 BER 为 52.08%，没有完整正确样本。**CVQ 改善了码字覆盖，但没有解决 Decoder 的替代 Token 响应问题。**
+
+进一步用 `diagnose_candidate_retention` 对每条验证音频的一个固定帧遍历全部 64 个反奇偶候选，共 768 次直接解码／重编码：
+
+| 权重 | 存在至少一个目标重编码奇偶候选的帧 | 同时满足重编码与 Restorer 的帧 | 目标重编码奇偶候选总数 |
+| --- | ---: | ---: | ---: |
+| 原始 best 400 | 2/12 | 1/12 | 128/768 |
+| 原始目标 + CVQ best 250 | 0/12 | 0/12 | 0/768 |
+
+原始权重的 128 个目标奇偶候选集中在两帧，并不表示普遍可嵌入；CVQ 权重的 768 个候选全部未产生目标重编码奇偶。该结果排除了“只要换一个更好的最近码字或继续训练 Manipulator 就能解决”的解释。当前没有依据采用全候选搜索作为工程修补，也不延长本轮 CVQ 训练。记录位于 `results/model/decoder_sensitivity_original/`、`results/model/decoder_sensitivity_cvq_reconstruction/`、`results/model/candidate_retention_original/`、`results/model/candidate_retention_cvq_reconstruction/` 和 `results/model/stage1_cvq_reconstruction_diagnostic/`。
+
 ## 1. 当前交付边界
 
 | 分工项 | 当前产物 | 状态说明 |
@@ -81,12 +143,12 @@ CVQ 固定验证的 logit 最小值仍为 0.1058，所以全部输出 1 是阈�
 | A05 Masked Decoder | `models/networks.py` | Token 向量与被掩码频谱拼接，仅重建掩码帧 |
 | A06 Localizer/Restorer | `models/networks.py` | 独立逐帧定位与奇偶恢复网络 |
 | A07 Manipulator | `models/networks.py`、`selection.py` | 非自回归掩码 Token 预测；奇偶约束候选选择 |
-| A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复、可选替换 Token、可微 Token 回环与掩码恢复加权损失及真实日志 |
-| A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；当前因第一阶段验证未通过而暂停 |
+| A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复、替换 Token、可选冻结 Encoder 的精确/奇偶回环、掩码恢复加权及真实日志 |
+| A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；200 步真实诊断已完成，但 BER 未通过且停止扩展 |
 | A10 推理接口 | `api.py`、`infer.py` | 冻结的 `embed`/`extract` 签名，可独立 import 和跨进程运行 |
-| A11 模块验证 | `discretewm_lite/tests/`、`results/model/smoke/` | 当前 15 项自动测试及既有烟雾记录；不是正式性能 |
+| A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 17 项自动测试通过；另有单帧、敏感度、全候选和 PCM16 真实验证，均不作为正式性能 |
 | A12 报告算法材料 | 本文 | 方法、复现差异、失败边界可整理进报告 |
-| A13 PPT 理论与算法 | 待整理 | 等正式训练结果后制作，避免过早写入未验证指标 |
+| A13 PPT 理论与算法 | `deliverables/discretewm_model_diagnostic/discretewm_model_diagnostic.pptx` | 已完成一页模型诊断材料；完整课程 PPT 仍需与 B 的内容整合 |
 
 ## 2. 为什么这样复现
 
@@ -202,6 +264,62 @@ python -m discretewm_lite.train_stage1 `
   --device cpu
 ```
 
+回环实验新增两个默认兼容参数：`token_cycle_freeze_encoder` 默认 `false`，设为 `true` 时回环损失不更新 Encoder，但梯度仍可穿过固定 Encoder 到达 Decoder；`token_cycle_objective` 默认 `token`，也可设为 `parity`，将同奇偶码字的 soft-VQ logits 分组边缘化。两个 50 步诊断均未通过，不应作为正式配置：
+
+```powershell
+python -m discretewm_lite.train_stage1 `
+  --config configs/stage1_frozen_cycle_diagnostic.yaml `
+  --device cpu
+
+python -m discretewm_lite.train_stage1 `
+  --config configs/stage1_parity_cycle_diagnostic.yaml `
+  --device cpu
+```
+
+单帧逐级诊断可复现命令如下；它只读取既有权重，不更新参数：
+
+```powershell
+python -m discretewm_lite.diagnose_single_frame `
+  --checkpoint checkpoints/stage1.pt `
+  --manifest data/manifest.csv `
+  --output results/model/single_frame_original/summary.json `
+  --audio-dir outputs/single_frame_original `
+  --device cpu
+```
+
+Decoder 敏感度与全局码字使用诊断：
+
+```powershell
+python -m discretewm_lite.diagnose_decoder_sensitivity `
+  --checkpoint checkpoints/stage1.pt `
+  --manifest data/manifest.csv `
+  --output results/model/decoder_sensitivity_original/summary.json `
+  --device cpu
+```
+
+全部反奇偶候选诊断：
+
+```powershell
+python -m discretewm_lite.diagnose_candidate_retention `
+  --checkpoint checkpoints/stage1.pt `
+  --manifest data/manifest.csv `
+  --output results/model/candidate_retention_original/summary.json `
+  --device cpu
+```
+
+统一的 12 条验证音频、PCM16 写盘重读、BER、修改位保留与 SNR 评估：
+
+```powershell
+python -m discretewm_lite.evaluate_fixed `
+  --checkpoint checkpoints/stage1.pt `
+  --manifest data/manifest.csv `
+  --output results/model/libritts_1000_original/summary.json `
+  --audio-dir outputs/libritts_1000_original `
+  --watermark 10110010 --seed 42 --device cpu
+```
+
+仅启用 CVQ 的 400 步受控诊断配置为 `configs/stage1_cvq_reconstruction_diagnostic.yaml`。它已按第 0.7 节完成验证且未通过，不应作为正式训练配置或直接延长步数。
+
 输出：
 
 - `results/model/stage1/train.jsonl`：逐步真实训练和验证记录。
@@ -238,6 +356,16 @@ python -m discretewm_lite.train_stage2 --config configs/stage2.yaml
 - `checkpoints/stage2_last.pt`
 
 第二阶段尚未训练成功时，可交付第一阶段权重，但必须在报告中写明使用了最近同奇偶性码字替代，不得宣称已复现 Manipulator 的音质收益。
+
+原始 best 400 权重上的 200 步第二阶段诊断可用以下命令复现：
+
+```powershell
+python -m discretewm_lite.train_stage2 `
+  --config configs/stage2_original_best400_diagnostic.yaml `
+  --device cpu
+```
+
+该实验的 Manipulator 验证损失和准确率已有学习迹象，但最终 BER 51.04%、修改位保留 3/50、完整正确样本 0/12，未通过水印验证，不再延长训练。详见第 0.6 节。
 
 ## 8. B 可直接使用的 Python 接口
 
@@ -312,11 +440,11 @@ $env:DISCRETEWM_DEVICE = "cpu"
 python -m unittest discover -s discretewm_lite/tests -v
 ```
 
-当前 15 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、固定选帧一致性、API 跨进程提取、异常处理。
+当前 17 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、冻结 Encoder 时回环梯度仅到达 Decoder、奇偶分组回环公式与梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、固定选帧一致性、API 跨进程提取、异常处理。
 
 `results/model/smoke/` 保存了 CPU 上两条合成正弦训练样本、一条验证样本，两阶段各 2 步的真实 JSONL 日志。摘要为：
 
-- 15 项自动测试通过。
+- 17 项自动测试通过。
 - 两阶段训练、验证、权重保存和独立嵌入/提取均跑通。
 - 输入水印 `10110010`，未充分训练模型输出 `11111111`，BER=0.5。
 - 该结果仅说明工程链路可运行，**不是有效模型结果，更不能与论文表格比较**。
@@ -335,11 +463,12 @@ python -m unittest discover -s discretewm_lite/tests -v
 
 ## 12. 下一步最短路径
 
-1. 继续暂停第二阶段训练。CVQ 已缓解码本塌缩，但 Restorer 常数输出和最终 BER 仍未通过，第一阶段尚未达到可用水平。
-2. 掩码/非掩码恢复损失拆分与加权已完成受控验证：同步数 50 步下 BER 均为 50.00%，加权组掩码准确率反而下降，且全部输出 `00000000`；该实验未通过，已停止，不扩展为 200 步。详见第 0.4 节和 `results/model/restorer_diagnostic/summary.json`。
-3. 后续模型方向优先定位 Decoder 重建及 PCM16 重编码后的 Token 保留问题，继续单独跟踪“修改 Token → 解码 → PCM16 → 重编码”链路；不再盲目调整 Restorer 权重，也不能仅靠提高训练步数解决。
-4. 第一阶段达到可用水平后再训练 Manipulator，对比“最近同奇偶性”与 Manipulator 的音质和 BER。
-5. 保留全部真实失败日志。原始 1000 步权重与结果已备份；实验权重不能替换为正式交付权重，也不能宣称论文级性能。
+1. 当前仍没有有效正式权重。单帧诊断已排除“多帧相互干扰”和“PCM16 量化是主要丢失点”；原始权重在不替换时保留 10/12，强制反奇偶替换后仅保留 2/12，详见第 0.5 节。
+2. 论文复核表明，随机反奇偶训练和 Token 回环是本项目的扩展，不是论文明确给出的第一阶段目标。冻结 Encoder 虽能缓解码本塌缩，但精确/奇偶回环和掩码恢复加权均未通过真实水印验证，不再盲目调整损失或增加步数。
+3. 第二阶段 200 步诊断已完成。Manipulator 的 Token 预测准确率提高，但替代 Token 经 Decoder 后仍大量回到原 Token，BER 51.04%、修改位保留 3/50，因此停止扩展，详见第 0.6 节。
+4. Decoder 敏感度与全候选诊断已完成。仅启用 CVQ 虽将全局活跃码字从 27/128 提高到 85/128，但 768 个反奇偶候选仍无一产生目标重编码奇偶；因此停止延长当前 CVQ 配置，详见第 0.7 节。
+5. 若继续模型研究，应先重新核对第一阶段的输入尺度、轻量结构、数据量和训练资源与论文的差异，并以“替代 Token 能改变 Decoder 直接输出且通过重编码”为首要门槛；未通过该门槛前，不再投入第二阶段或完整联调。当前 100 条训练音频和缩减模型不能支撑论文级结论。
+6. 保留全部真实失败日志；实验权重不能替换为正式交付权重，也不能宣称论文级性能。现阶段可向 B 交付已冻结的 API 和工程联调材料，但必须明确模型性能未通过。
 
 ## 13. Git 操作：不改 main
 

@@ -116,6 +116,65 @@ class CoreModelTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             differentiable_token_cycle(model, reconstructed, token_ids, mask, 0.0)
 
+    def test_frozen_token_cycle_reaches_decoder_but_not_encoder(self):
+        model = DiscreteWMLite(tiny_config())
+        log_magnitude = torch.randn(1, 6, model.config.num_frequencies)
+        token_ids = torch.tensor([[0, 1, 2, 3, 4, 5]])
+        mask = torch.tensor([[True, True, False, True, False, False]])
+        reconstructed = model.decode_tokens(token_ids, log_magnitude, mask)
+        loss, _ = differentiable_token_cycle(
+            model,
+            reconstructed,
+            token_ids,
+            mask,
+            temperature=1.0,
+            freeze_encoder=True,
+        )
+        loss.backward()
+        self.assertIsNone(model.encoder.backbone.input_projection.weight.grad)
+        decoder_gradient = model.decoder.input_projection.weight.grad
+        self.assertIsNotNone(decoder_gradient)
+        self.assertGreater(decoder_gradient.abs().sum().item(), 0.0)
+        self.assertTrue(model.encoder.backbone.input_projection.weight.requires_grad)
+
+    def test_parity_token_cycle_matches_grouped_soft_vq_objective(self):
+        model = DiscreteWMLite(tiny_config())
+        reconstructed = torch.randn(1, 6, model.config.num_frequencies, requires_grad=True)
+        token_ids = torch.tensor([[0, 1, 2, 3, 4, 5]])
+        mask = torch.tensor([[True, True, False, True, False, False]])
+        loss, accuracy = differentiable_token_cycle(
+            model,
+            reconstructed,
+            token_ids,
+            mask,
+            temperature=1.0,
+            freeze_encoder=True,
+            objective="parity",
+        )
+        with torch.no_grad():
+            features = model.encoder(reconstructed)[mask]
+            candidates = model.quantizer.embedding.weight
+            distances = (
+                features.square().sum(dim=1, keepdim=True)
+                - 2.0 * features @ candidates.t()
+                + candidates.square().sum(dim=1).unsqueeze(0)
+            )
+            parity = torch.arange(model.config.num_codes) % 2
+            even = torch.logsumexp(-distances[:, parity == 0], dim=1)
+            odd = torch.logsumexp(-distances[:, parity == 1], dim=1)
+            expected = torch.nn.functional.binary_cross_entropy_with_logits(
+                odd - even, (token_ids[mask] % 2).float()
+            )
+        self.assertTrue(torch.allclose(loss, expected))
+        self.assertEqual(accuracy.shape, torch.Size([]))
+        loss.backward()
+        self.assertGreater(reconstructed.grad.abs().sum().item(), 0.0)
+        self.assertIsNone(model.encoder.backbone.input_projection.weight.grad)
+        with self.assertRaises(ValueError):
+            differentiable_token_cycle(
+                model, reconstructed, token_ids, mask, 1.0, objective="invalid"
+            )
+
     def test_masked_restoration_weight_is_compatible_and_differentiable(self):
         logits = torch.tensor([[0.2, -1.0, 1.5, 0.7, -0.3, 2.0]], requires_grad=True)
         targets = torch.tensor([[1.0, 0.0, 1.0, 0.0, 0.0, 1.0]])

@@ -53,11 +53,33 @@ def random_opposite_parity_tokens(model, token_ids, mask, probability):
     return manipulated, flip
 
 
-def differentiable_token_cycle(model, reconstructed, token_ids, mask, temperature):
-    """Soft-VQ cross-entropy from reconstructed spectra back to target token IDs."""
+def differentiable_token_cycle(
+    model,
+    reconstructed,
+    token_ids,
+    mask,
+    temperature,
+    freeze_encoder=False,
+    objective="token",
+):
+    """Soft-VQ cycle loss for exact token IDs or only their parity."""
     if temperature <= 0.0:
         raise ValueError("token_cycle_temperature must be positive")
-    features = model.encoder(reconstructed)[mask]
+    if objective not in {"token", "parity"}:
+        raise ValueError("token_cycle_objective must be 'token' or 'parity'")
+    if freeze_encoder:
+        parameters = tuple(model.encoder.parameters())
+        requires_grad = [parameter.requires_grad for parameter in parameters]
+        try:
+            for parameter in parameters:
+                parameter.requires_grad_(False)
+            # The fixed Encoder still propagates gradients to the Decoder input.
+            features = model.encoder(reconstructed)[mask]
+        finally:
+            for parameter, original in zip(parameters, requires_grad):
+                parameter.requires_grad_(original)
+    else:
+        features = model.encoder(reconstructed)[mask]
     targets = token_ids[mask]
     # Do not let the cycle objective move code vectors and artificially reduce loss.
     candidates = model.quantizer.embedding.weight.detach()
@@ -67,8 +89,19 @@ def differentiable_token_cycle(model, reconstructed, token_ids, mask, temperatur
         + candidates.square().sum(dim=1).unsqueeze(0)
     )
     logits = -distances / temperature
-    loss = F.cross_entropy(logits, targets)
-    accuracy = (logits.argmax(dim=1) == targets).float().mean()
+    if objective == "token":
+        loss = F.cross_entropy(logits, targets)
+        accuracy = (logits.argmax(dim=1) == targets).float().mean()
+    else:
+        token_parity = torch.arange(
+            model.config.num_codes, device=logits.device
+        ) % 2
+        even = torch.logsumexp(logits[:, token_parity == 0], dim=1)
+        odd = torch.logsumexp(logits[:, token_parity == 1], dim=1)
+        parity_logit = odd - even
+        parity_targets = (targets % 2).float()
+        loss = F.binary_cross_entropy_with_logits(parity_logit, parity_targets)
+        accuracy = ((parity_logit > 0).long() == targets % 2).float().mean()
     return loss, accuracy
 
 
@@ -111,6 +144,8 @@ def stage1_batch(
     attack=True,
     manipulation_probability=0.0,
     token_cycle_temperature=1.0,
+    token_cycle_freeze_encoder=False,
+    token_cycle_objective="token",
     masked_restoration_weight=0.0,
 ):
     waveform = batch["waveform"]
@@ -153,7 +188,13 @@ def stage1_batch(
     vq_loss = encoded["codebook_loss"] + encoded["commitment_loss"]
     if weights["token_cycle"] > 0.0:
         token_cycle, token_cycle_accuracy = differentiable_token_cycle(
-            model, reconstructed, token_ids, mask, token_cycle_temperature
+            model,
+            reconstructed,
+            token_ids,
+            mask,
+            token_cycle_temperature,
+            freeze_encoder=token_cycle_freeze_encoder,
+            objective=token_cycle_objective,
         )
     else:
         token_cycle = torch.zeros((), device=waveform.device)
@@ -200,6 +241,8 @@ def evaluate(
     max_batches,
     manipulation_probability,
     token_cycle_temperature,
+    token_cycle_freeze_encoder,
+    token_cycle_objective,
     masked_restoration_weight,
 ):
     model.eval()
@@ -215,6 +258,8 @@ def evaluate(
                 attack=False,
                 manipulation_probability=manipulation_probability,
                 token_cycle_temperature=token_cycle_temperature,
+                token_cycle_freeze_encoder=token_cycle_freeze_encoder,
+                token_cycle_objective=token_cycle_objective,
                 masked_restoration_weight=masked_restoration_weight,
             )
             for key, value in metrics.items():
@@ -260,11 +305,17 @@ def main() -> None:
     }
     manipulation_probability = float(training.get("manipulation_probability", 0.0))
     token_cycle_temperature = float(training.get("token_cycle_temperature", 1.0))
+    token_cycle_freeze_encoder = training.get("token_cycle_freeze_encoder", False)
+    token_cycle_objective = training.get("token_cycle_objective", "token")
     masked_restoration_weight = float(training.get("masked_restoration_weight", 0.0))
     if not 0.0 <= manipulation_probability <= 1.0:
         raise ValueError("manipulation_probability must be between 0 and 1")
     if token_cycle_temperature <= 0.0:
         raise ValueError("token_cycle_temperature must be positive")
+    if not isinstance(token_cycle_freeze_encoder, bool):
+        raise ValueError("token_cycle_freeze_encoder must be boolean")
+    if token_cycle_objective not in {"token", "parity"}:
+        raise ValueError("token_cycle_objective must be 'token' or 'parity'")
     if masked_restoration_weight < 0.0:
         raise ValueError("masked_restoration_weight must be non-negative")
     common_dataset = {
@@ -305,6 +356,8 @@ def main() -> None:
         manipulation_probability=manipulation_probability,
         token_cycle_weight=weights["token_cycle"],
         token_cycle_temperature=token_cycle_temperature,
+        token_cycle_freeze_encoder=token_cycle_freeze_encoder,
+        token_cycle_objective=token_cycle_objective,
         masked_restoration_weight=masked_restoration_weight,
         cvq_enabled=model.quantizer.cvq_enabled,
         cvq_decay=model.quantizer.cvq_decay,
@@ -324,6 +377,8 @@ def main() -> None:
                 attack=True,
                 manipulation_probability=manipulation_probability,
                 token_cycle_temperature=token_cycle_temperature,
+                token_cycle_freeze_encoder=token_cycle_freeze_encoder,
+                token_cycle_objective=token_cycle_objective,
                 masked_restoration_weight=masked_restoration_weight,
             )
             if not torch.isfinite(loss):
@@ -343,6 +398,8 @@ def main() -> None:
                     max_val_batches,
                     manipulation_probability,
                     token_cycle_temperature,
+                    token_cycle_freeze_encoder,
+                    token_cycle_objective,
                     masked_restoration_weight,
                 )
                 logger.log(event="validation", step=step, **validation)
