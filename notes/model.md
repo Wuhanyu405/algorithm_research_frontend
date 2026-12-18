@@ -148,7 +148,7 @@ CVQ 固定验证的 logit 最小值仍为 0.1058，所以全部输出 1 是阈�
 | A10 推理接口 | `api.py`、`infer.py` | 冻结的 `embed`/`extract` 签名，可独立 import 和跨进程运行 |
 | A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 17 项自动测试通过；另有单帧、敏感度、全候选和 PCM16 真实验证，均不作为正式性能 |
 | A12 报告算法材料 | 本文 | 方法、复现差异、失败边界可整理进报告 |
-| A13 PPT 理论与算法 | `deliverables/discretewm_model_diagnostic/discretewm_model_diagnostic.pptx` | 已完成一页模型诊断材料；完整课程 PPT 仍需与 B 的内容整合 |
+| A13 PPT 理论与算法 | 暂不交付 | 本轮不将诊断 PPT 纳入仓库；完整课程 PPT 后续与 B 的内容整合 |
 
 ## 2. 为什么这样复现
 
