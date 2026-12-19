@@ -8,7 +8,7 @@ if (-not (Test-Path -LiteralPath $KeyFile -PathType Leaf)) { throw 'SSH key file
 if ($Server -notmatch '^[a-zA-Z0-9][a-zA-Z0-9.-]*$' -or $User -notmatch '^[a-zA-Z_][a-zA-Z0-9_-]*$') { throw 'Invalid SSH host or user.' }
 if (Get-NetTCPConnection -State Listen -LocalPort 18046 -ErrorAction SilentlyContinue) { throw 'Port 18046 in use. Inspect the existing listener first.' }
 $key = (Resolve-Path -LiteralPath $KeyFile).Path
-$sshArgs = @('-o','StrictHostKeyChecking=yes','-o','IdentitiesOnly=yes','-o','ExitOnForwardFailure=yes','-o','BatchMode=yes','-o','ServerAliveInterval=30','-o','ServerAliveCountMax=3','-i',('"' + $key + '"'),'-N','-L','127.0.0.1:18046:127.0.0.1:8000',"$User@$Server")
+$sshArgs = @('-o','StrictHostKeyChecking=yes','-o','HostKeyAlgorithms=ssh-ed25519','-o','KexAlgorithms=curve25519-sha256','-o','IdentitiesOnly=yes','-o','ExitOnForwardFailure=yes','-o','BatchMode=yes','-o','ServerAliveInterval=30','-o','ServerAliveCountMax=3','-i',('"' + $key + '"'),'-N','-L','127.0.0.1:18046:127.0.0.1:8000',"$User@$Server")
 $process = Start-Process -FilePath ssh.exe -ArgumentList $sshArgs -PassThru -WindowStyle Hidden
 try {
     $ready = $false

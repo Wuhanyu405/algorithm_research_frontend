@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+from file_hash import file_digest
 from itertools import zip_longest
 import json
 from pathlib import Path
+import re
 from statistics import mean
 
 from experiments.summarize import cluster_interval, describe
@@ -61,8 +63,42 @@ def metrics(group):
             "distortion_ms":mean(checks) if checks else None}
 
 
+def formal_run_identity(csv_path, mode, row_count):
+    path = csv_path.with_suffix(".run.json")
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    config = receipt.get("config", {})
+    meta = receipt.get("checkpoint_metadata", {})
+    checkpoint_hash = receipt.get("checkpoint_sha256") or ""
+    revision = receipt.get("model_revision") or ""
+    manifests = receipt.get("input_manifest_sha256")
+    if (receipt.get("status") != "complete" or receipt.get("rows") != row_count
+            or config.get("backend") != "discretewm_lite" or config.get("position_mode") != mode
+            or config.get("checkpoint_role") != "formal" or meta.get("format_version") != 1
+            or meta.get("stage") != 2 or meta.get("manipulator_trained") is not True
+            or type(meta.get("step")) is not int or meta["step"] <= 0
+            or not re.fullmatch(r"[0-9a-f]{64}", checkpoint_hash)
+            or not re.fullmatch(r"[0-9a-f]{40}", revision)
+            or not manifests):
+        raise ValueError(f"Incomplete or incompatible formal Stage 2 receipt: {path}")
+    common_config = {key: value for key, value in config.items() if key != "position_mode"}
+    return {"checkpoint_sha256": checkpoint_hash, "model_revision": revision, "checkpoint_metadata": meta,
+            "input_manifest_sha256": manifests, "device_request": receipt.get("device_request"),
+            "config": common_config}
+
+
 def aggregate(baseline, shards, output, *, reference=None, lite_fixed=None, lite_localized=None,
-              length=None, bits=None, conditions=(), exclude_conditions=(), allow_smoke=False):
+              length=None, bits=None, conditions=(), exclude_conditions=(), allow_smoke=False,
+              verify_formal_receipts=False, reference_sha256=None):
+    if verify_formal_receipts and (allow_smoke or not (lite_fixed and lite_localized)):
+        raise ValueError("Formal receipt verification requires both Lite modes and excludes smoke.")
+    verified_reference = None
+    if reference_sha256:
+        if reference is None:
+            raise ValueError("Reference SHA256 requires --reference-trials.")
+        with reference.open("rb") as f:
+            verified_reference = file_digest(f, "sha256").hexdigest()
+        if verified_reference != reference_sha256.lower():
+            raise ValueError("Historical trial CSV SHA256 mismatch.")
     if reference:
         reference_rows = read(reference)
         groups = {name: [r for r in reference_rows if r["backend"] == name]
@@ -71,6 +107,7 @@ def aggregate(baseline, shards, output, *, reference=None, lite_fixed=None, lite
         groups = {"baseline": read(baseline)}
         if shards:
             groups["wavmark"] = [r for p in shards for r in read(p)]
+    identity = None
     for mode, path in (("fixed", lite_fixed), ("localized", lite_localized)):
         if path:
             model_rows = read(path)
@@ -80,6 +117,11 @@ def aggregate(baseline, shards, output, *, reference=None, lite_fixed=None, lite
                 raise ValueError(f"Unexpected Member A backend, position mode or checkpoint role: {path}")
             if len({r["checkpoint_role"] for r in model_rows}) != 1:
                 raise ValueError(f"Member A file must use exactly one checkpoint role: {path}")
+            if verify_formal_receipts:
+                current = formal_run_identity(path, mode, len(model_rows))
+                if identity is not None and identity != current:
+                    raise ValueError("The two Lite modes have different formal run provenance.")
+                identity = current
             groups[f"discretewm_lite_{mode}"] = model_rows
     lite_roles = {r["checkpoint_role"] for method, rows in groups.items()
                   if method.startswith("discretewm_lite") for r in rows}
@@ -120,6 +162,7 @@ def aggregate(baseline, shards, output, *, reference=None, lite_fixed=None, lite
     write(output/"matched_summary.csv",result)
     (output/"matched_pairing.json").write_text(json.dumps({"paired":len(pairs),"algorithms":list(groups),
                 "checkpoint_role": next(iter(lite_roles), None),
+                "verified_formal_run": identity, "verified_reference_sha256": verified_reference,
                 "speaker_counts":len({(r["official_subset"], r["speaker_id"]) for r in combined}),
                 "length_request_s": length, "bits": bits, "conditions": list(conditions),
                 "excluded_conditions": list(exclude_conditions),
@@ -133,6 +176,8 @@ def main():
     p.add_argument("--baseline",type=Path)
     p.add_argument("--wavmark",type=Path,nargs="+")
     p.add_argument("--reference-trials", type=Path)
+    p.add_argument("--reference-sha256")
+    p.add_argument("--verify-formal-receipts", action="store_true")
     p.add_argument("--lite-fixed", type=Path)
     p.add_argument("--lite-localized", type=Path)
     p.add_argument("--length-request")
@@ -151,7 +196,8 @@ def main():
             p.error("--reference-trials already supplies Baseline and WavMark.")
         aggregate(a.baseline, a.wavmark, a.out, reference=a.reference_trials, lite_fixed=a.lite_fixed,
                   lite_localized=a.lite_localized, length=a.length_request, bits=a.payload_bits,
-                  conditions=a.condition, exclude_conditions=a.exclude_condition, allow_smoke=a.allow_smoke)
+                  conditions=a.condition, exclude_conditions=a.exclude_condition, allow_smoke=a.allow_smoke,
+                  verify_formal_receipts=a.verify_formal_receipts, reference_sha256=a.reference_sha256)
 
 if __name__=="__main__":
     main()

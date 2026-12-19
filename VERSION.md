@@ -1,3 +1,7 @@
+# A046 Stage 7 · 7.0.0
+
+Work Stage6 评估来源校验、正式 A Stage2 研究诊断及私有 SSH 云端部署。
+
 # A046 Stage 6 · 6.0.0
 
 基于第五阶段 52171b7777b15e1f9231f49760da1fd5e5783c88，合入 Work 第五阶段评估增量、明确 Stage1 工程联调模式与 Linux LF / Python 3.10 修复。

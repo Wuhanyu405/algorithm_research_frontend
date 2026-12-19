@@ -70,7 +70,8 @@ def configured_model(role, mode):
     return model, metadata, expected.lower()
 
 
-def smoke_report(model, source, destination, operation, params):
+def diagnostic_report(model, source, destination, operation, params, role):
+    label = "成员 A Stage2 研究诊断" if role == "formal" else "成员 A Stage1 工程联调"
     samples = _read_wav(source)
     if len(samples) > 8 * SAMPLE_RATE:
         raise ValueError("成员 A 工程联调仅支持最长 8 秒音频。")
@@ -84,12 +85,15 @@ def smoke_report(model, source, destination, operation, params):
         metadata = model.embed(source, destination, bits, seed, len(samples))
         result = model.extract(destination, len(bits), seed)
         metrics = decode_metrics(result, bits, len(bits), False, False)
-        message = "成员 A 工程联调：已生成 WAV；" + ("实际预测与输入一致。" if metrics["complete_recovery"] else "实际预测与输入不一致，请查阅 BER 报告。")
+        state = "完整恢复" if metrics["complete_recovery"] else "未完整恢复"
+        ber = metrics["loss_missing_as_error"]
+        message = f"{label}：{state}；实际提取 {result['watermark']}，BER {ber:.2%}。已生成 WAV 和报告。"
         return {**metadata, **result, **metrics, "expected_bits": bits, "pcm16_verified": True}, message
     width = str(params.get("bit_length", "8"))
     if width not in ("8", "32"):
         raise ValueError("工程联调提取仅支持 8 或 32 位。")
-    return model.extract(source, int(width), seed), "成员 A 工程联调：已返回实际预测位串，无正式恢复保证。"
+    result = model.extract(source, int(width), seed)
+    return result, f"{label}：实际提取 {result['watermark']}，无独立存在性校验。"
 
 
 class ResultStore:
@@ -207,7 +211,8 @@ def create_app(allowed_origins=None):
             role = None
             model = None
             mode = params.get("position_mode", "fixed")
-            if backend in ("discretewm_lite", "discretewm_lite_smoke"):
+            diagnostic = backend in ("discretewm_lite_smoke", "discretewm_lite_diagnostic")
+            if backend in ("discretewm_lite", "discretewm_lite_smoke", "discretewm_lite_diagnostic"):
                 role = "smoke" if backend == "discretewm_lite_smoke" else "formal"
                 model, checkpoint_metadata, checkpoint_sha256 = configured_model(role, mode)
             options = {
@@ -215,7 +220,7 @@ def create_app(allowed_origins=None):
                 "position_mode": mode,
                 "checkpoint_path": model.checkpoint if model else None,
             }
-            pipeline = None if role == "smoke" else WatermarkPipeline(backend, strength=None if role else params.get("strength"))
+            pipeline = None if diagnostic else WatermarkPipeline(backend, strength=None if role else params.get("strength"))
             source_bytes = upload.stream.read(UPLOAD_LIMIT + 1)
             if len(source_bytes) > UPLOAD_LIMIT:
                 return jsonify(error="音频文件不能超过 5 MiB。"), 413
@@ -223,9 +228,9 @@ def create_app(allowed_origins=None):
             with tempfile.TemporaryDirectory(prefix="a046-watermark-") as workdir:
                 source = Path(workdir) / "source.wav"
                 source.write_bytes(source_bytes)
-                if role == "smoke":
+                if diagnostic:
                     destination = Path(workdir) / "watermarked.wav"
-                    report, message = smoke_report(model, source, destination, operation, params)
+                    report, message = diagnostic_report(model, source, destination, operation, params, role)
                     if operation == "embed_extract":
                         files["watermarked.wav"] = destination.read_bytes()
                 elif operation in ("embed_extract", "robustness"):
@@ -261,7 +266,9 @@ def create_app(allowed_origins=None):
             report.pop("output_path", None)
             if role:
                 report.update(checkpoint_role=role, checkpoint_metadata=checkpoint_metadata,
-                              checkpoint_sha256=checkpoint_sha256)
+                              checkpoint_sha256=checkpoint_sha256, diagnostic_mode=diagnostic)
+                if role == "formal":
+                    report["model_revision"] = os.environ["A046_MODEL_REVISION"]
             report["operation"] = operation
             files["report.json"] = (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode()
             token = store.put(files)

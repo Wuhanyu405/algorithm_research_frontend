@@ -1,6 +1,6 @@
 # A046 组语音水印项目
 
-## Windows 正式工程（第六阶段 6.0.0）
+## Windows 正式工程（第七阶段 7.0.0）
 
 本组仓库：https://github.com/Wuhanyu405/algorithm_research_frontend
 
@@ -14,7 +14,7 @@
 
 原始数据仅保存在本地 data/（Git 忽略），公开仓库保留少量 public/samples 真人演示、来源许可及实验汇总。要重现实验数据，参见 prepare_libritts.py 和 prepare_official_libritts.py；文档中 data/ 和大型 CSV 的链接指向本地实验文件，未随 Git 提交。阶段包原样保存在仓库外 archives/ 和 staging-stage3/。
 
-当前可用的是成员 B 的 DCT-QIM 基线。原论文完整方法、研究用 VQ-STFT、公开 WavMark 对照、成员 A 的 DiscreteWM Lite 是不同实现；未提供成员 A 模块/权重时服务返回 503，禁止将基线结果冒充模型推理。第四阶段离线研究新增 DCT-QIM 粗细/致密同步搜索、TinySpectralVQ 原理模型和部署预检，网页默认使用稳定基线，并可选择有耗时报告的同步恢复研究模式。成员 A 源码已经交接，正式 Stage2 权重仍待验收；已交付 Stage1 两步权重可在显式工程联调模式中验证真实 WAV 和预测位串。
+默认稳定演示采用成员 B 的 DCT-QIM 基线。原论文完整方法、研究用 VQ-STFT、公开 WavMark 对照、成员 A 的 DiscreteWM Lite 是不同实现；未提供成员 A 模块/权重时服务返回 503，禁止将基线结果冒充模型推理。第四阶段离线研究新增 DCT-QIM 粗细/致密同步搜索、TinySpectralVQ 原理模型和部署预检，网页默认使用稳定基线，并可选择有耗时报告的同步恢复研究模式。成员 A 已交付正式 Stage2 训练权重，独立本地神经环境可运行严格回读与研究诊断；实际恢复率取决于真实解码，Stage1 两步权重保留为历史工程证据。
 
 
 本组研究 DiscreteWM，即 Ji 等人发表于 AAAI 2025 的 [Speech Watermarking with Discrete Intermediate Representations](https://ojs.aaai.org/index.php/AAAI/article/view/34600)。论文把语音映射为量化 Token 后编码水印。成员 B 的阶段交付采用 DCT 频带能量比的量化索引调制（QIM），提供独立可运行的 CPU 基线、实验和课程前端接入。成员 A 负责轻量神经网络模型与训练。第二阶段增加了统一文件接口、落盘校验、真人语料批量实验、质量指标和独立绘图。
@@ -27,7 +27,11 @@
 | 成员 B | CPU 基线、实验、统一前端、仓库整合与云部署 |
 | 运行环境 | Windows Python 3.13.9、Node.js 22.24.0 LTS；具体依赖见 requirements-windows-lock.txt |
 | 课程上游 | [统一前端](https://github.com/lym-lab/algorithm_research_frontend) |
-| 当前仓库状态 | 第六阶段 6.0.0，成员 B 分支 |
+| 当前仓库状态 | 第七阶段 7.0.0，成员 B 分支 |
+
+## 第七阶段入口
+
+- A 论文近似复现模型采用固定源码提交 3acd44666656dcbb31a2a67f042bea5dbe8c8d29 与独立交接 Stage2 checkpoint（5000步，SHA256 df42f51be7ccbcb67aa6ea80b9ae86dae6d609f399e54bf34d9adee0649e6129）。权重由成员 A 交付，放在 Git 外；正式恢复率以实际报告为准。默认 CPU 基线、B 同步研究、Stage2 严格回读与研究诊断彼此明确标注。参见 [Stage7 模型及云端说明](docs/stage7/DEPLOY.md)。
 
 ## 第六阶段入口
 
