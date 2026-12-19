@@ -1,0 +1,22 @@
+# 最终工程复现和运行
+
+基础环境见 README。使用固定 A 代码和 Stage2 权重，SHA256 df42f51be7ccbcb67aa6ea80b9ae86dae6d609f399e54bf34d9adee0649e6129。每次运行前计算 SHA256，保持版本一致。Windows 使用 PowerShell Get-FileHash；Linux sha256sum。模型权重归档与代码发布分开；需 A 同意后提供给教师。
+
+## 独立神经环境
+
+Linux: python3 -m venv neural-venv；安装算法 requirements.txt 后执行 neural-venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple 'torch==2.11.0+cpu' 'PyYAML==6.0.5'。核对 torch.version.cuda 为 None。Windows 使用已核验神经环境或从官方索引安装对应 PyTorch。A 原依赖见根 requirements-model.txt；固定版本差异使用实测兼容性说明。
+
+设 A046_CHECKPOINT_PATH 为权重文件、A046_CHECKPOINT_SHA256 为上述哈希、A046_MODEL_REVISION 为 3acd44666656dcbb31a2a67f042bea5dbe8c8d29、PYTHONPATH 为仓库根及算法目录、DISCRETEWM_DEVICE=cpu、TORCH_FORCE_WEIGHTS_ONLY_LOAD=1。从算法目录用神经解释器运行 deploy.stage4.serve --frontend <已构建的静态目录> --host 127.0.0.1 --port 8001。静态配置需匹配浏览器的本地转发端口。ECS 独立服务脚本 deploy/stage8/install_neural_ecs.sh 接收经核验候选发布包、SHA256、提交和 Stage2 权重；仅在隔离 venv 已准备时运行，保留原基线服务。CPU线程1、并发1、最长4秒、systemd MemoryHigh1200M/Max1600M。Windows 默认最长8秒。
+
+## 最终研究复现
+
+将 Stage4 冻结 dataset manifest 及 WAV 恢复于 data/stage4/matched；需保留原始 speaker/utterance、split 和所有 SHA256（原 reference manifest e9059a914e0d7c5fddcff6e7a3433400f49f22baa52768c5f16d8a2970572537）。数据来源恢复命令请查看 restore_frozen_libritts.py --help、docs/stage4 和 Stage4 原始归档；完整语料不在 Git。使用独立工作目录保存 CSV、JSONL 等新结果。以下为正式单组 Linux 命令（需进入算法目录且先设置 PYTHONPATH、设备变量）：
+
+    export STAGE7_WORKER_LOG=/path/to/new-output/fixed.worker.jsonl
+    python -m experiments.stage7_independent --config configs/stage6_formal_minimal.json --manifest /path/to/matched/manifest.csv --checkpoint /path/to/stage2.pt --checkpoint-role formal --checkpoint-sha256 df42f51be7ccbcb67aa6ea80b9ae86dae6d609f399e54bf34d9adee0649e6129 --model-revision 3acd44666656dcbb31a2a67f042bea5dbe8c8d29 --position-mode fixed --condition clean --out /path/to/new-output/fixed.csv
+
+其他组用 localized、--payload-bits 8、--condition gaussian --condition scale90 --condition mp3_64，独立 worker log、out 文件。审计参考 CSV --reference-sha256 与 --verify-formal-receipts 见 stage4.matched --help。原始 Work 组织和重建脚本保留在 docs/research/stage7/scripts，其中 run_formal.sh 参照原 Work 目录，audit_inputs.py/collect_stage7.py 需要 Stage3、Stage4 冻结归档及 A 交接资料。绘图复现将 STAGE7_FINAL_RESULTS.csv 复制到新工作目录的 stage7-delivery/，在该目录的父目录运行 docs/research/stage7/scripts/plot_stage7.py；可选 input_sources/NotoSansCJK-Regular.otf。不要覆盖被冻结图表、CSV 或日志。依赖 matplotlib/numpy，PESQ 可选。
+
+最终结果由评估日志和真实 WAV 决定，不能修改已冻结结果或把失败的模型替代为基线。
+
+神经演示前端可使用真实短语音样例：在算法目录使用神经环境运行 python -m deploy.stage8.prepare_neural_demo --frontend <已构建目录> --checkpoint <stage2.pt>；只生成2秒公开朗读派生样例和真实诊断输出，原 CPU 样例不变。

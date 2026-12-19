@@ -70,11 +70,11 @@ def configured_model(role, mode):
     return model, metadata, expected.lower()
 
 
-def diagnostic_report(model, source, destination, operation, params, role):
+def diagnostic_report(model, source, destination, operation, params, role, max_seconds=8):
     label = "成员 A Stage2 研究诊断" if role == "formal" else "成员 A Stage1 工程联调"
     samples = _read_wav(source)
-    if len(samples) > 8 * SAMPLE_RATE:
-        raise ValueError("成员 A 工程联调仅支持最长 8 秒音频。")
+    if len(samples) > max_seconds * SAMPLE_RATE:
+        raise ValueError(f"成员 A 模型仅支持最长 {max_seconds} 秒音频。")
     seed = params.get("seed", 42)
     if type(seed) is not int:
         raise ValueError("seed 须为整数。")
@@ -143,7 +143,11 @@ def create_app(allowed_origins=None):
         allowed_origins = LOCAL_ORIGINS + tuple(origin.strip() for origin in configured.split(",") if origin.strip())
     origins = frozenset(allowed_origins)
     store = ResultStore()
-    workers = threading.BoundedSemaphore(2)
+    max_workers = int(os.getenv("A046_MAX_WORKERS", "2"))
+    model_seconds = int(os.getenv("A046_MODEL_MAX_SECONDS", "8"))
+    if not 1 <= max_workers <= 2 or not 1 <= model_seconds <= 8:
+        raise ValueError("A046_MAX_WORKERS must be 1–2 and A046_MODEL_MAX_SECONDS 1–8")
+    workers = threading.BoundedSemaphore(max_workers)
 
     @app.after_request
     def cors(response):
@@ -228,9 +232,11 @@ def create_app(allowed_origins=None):
             with tempfile.TemporaryDirectory(prefix="a046-watermark-") as workdir:
                 source = Path(workdir) / "source.wav"
                 source.write_bytes(source_bytes)
+                if role and not diagnostic and len(_read_wav(source)) > model_seconds * SAMPLE_RATE:
+                    raise ValueError(f"成员 A 模型仅支持最长 {model_seconds} 秒音频。")
                 if diagnostic:
                     destination = Path(workdir) / "watermarked.wav"
-                    report, message = diagnostic_report(model, source, destination, operation, params, role)
+                    report, message = diagnostic_report(model, source, destination, operation, params, role, model_seconds)
                     if operation == "embed_extract":
                         files["watermarked.wav"] = destination.read_bytes()
                 elif operation in ("embed_extract", "robustness"):

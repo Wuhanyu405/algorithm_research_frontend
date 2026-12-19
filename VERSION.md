@@ -1,3 +1,7 @@
+# A046 最终候选 8.0.0
+
+B Stage7 9721571d2da104d41d6aa8851eb5f0a8846c1e92 与 A 固定 3acd44666656dcbb31a2a67f042bea5dbe8c8d29；Work Stage7 正式独立评估，独立云端 CPU 模型服务。
+
 # A046 Stage 7 · 7.0.0
 
 Work Stage6 评估来源校验、正式 A Stage2 研究诊断及私有 SSH 云端部署。

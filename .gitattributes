@@ -1,2 +1,5 @@
 # Linux scripts must remain executable by sh/bash on every checkout.
 *.sh text eol=lf
+
+# Preserve frozen Work evidence bytes, including report and CSV hashes.
+docs/research/stage7/** -text

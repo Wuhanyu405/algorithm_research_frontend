@@ -5,9 +5,9 @@
   "english": "Speech Watermarking with Discrete Quantization",
   "category": "内容水印",
   "summary": "真实语音嵌入、提取、失真实验，以及可选同步恢复研究。",
-  "description": "A046 研究 AAAI 2025 DiscreteWM。默认 DCT-QIM 为成员 B 的稳定 CPU 基线，支持8/32位；B 扩展同步恢复（粗细/致密搜索）另选研究模式，TinySpectralVQ 为离线研究。成员 A Stage2 训练后的论文近似复现模型提供严格回读和研究诊断两种入口；诊断展示真实预测、BER及未恢复的 WAV。正式模型仅在本地神经环境配置，云端 CPU 基线独立运行。",
+  "description": "A046 研究 AAAI 2025 DiscreteWM。默认 DCT-QIM 为成员 B 的稳定 CPU 基线，支持8/32位；B 扩展同步恢复（粗细/致密搜索）另选研究模式，TinySpectralVQ 为离线研究。成员 A Stage2 训练后的论文近似复现模型提供严格回读和研究诊断两种入口；诊断展示真实预测、BER及未恢复的 WAV。正式模型使用独立 CPU/GPU 神经环境；云端基线与神经推理服务独立。",
   "team": "A046",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "runtime": "Python · CPU",
   "inputs": [
     {

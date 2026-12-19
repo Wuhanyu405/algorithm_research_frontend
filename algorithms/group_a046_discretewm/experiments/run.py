@@ -322,7 +322,8 @@ def version_metadata():
     return {"python": platform.python_version(), "system": platform.platform(), "packages": packages, "ffmpeg": ffmpeg}
 
 
-def main():
+def main(argv=None, *, backend_factory=None):
+    backend_factory = backend_factory or create_backend
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--manifest", action="append", type=Path)
@@ -336,7 +337,7 @@ def main():
     parser.add_argument("--backend", choices=("baseline", "qim_extended", "discretewm_lite", "wavmark"))
     parser.add_argument("--per-speaker", type=int)
     parser.add_argument("--out", required=True, type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     config = json.loads(args.config.read_text(encoding="utf-8"))
     if args.backend is not None:
         config["backend"] = args.backend
@@ -369,7 +370,7 @@ def main():
             if args.checkpoint_sha256 and meta["checkpoint_sha256"] != args.checkpoint_sha256.lower():
                 raise ValueError("Checkpoint SHA256 mismatch.")
         strengths = config["strengths"] if config["backend"] in ("baseline", "qim_extended") else [None]
-        backends = {strength: create_backend(config["backend"], strength, args.checkpoint,
+        backends = {strength: backend_factory(config["backend"], strength, args.checkpoint,
                                             config.get("position_mode", "fixed")) for strength in strengths}
         if is_lite and args.checkpoint_role:
             meta["checkpoint_metadata"] = backends[None].checkpoint_metadata(args.checkpoint_role)
