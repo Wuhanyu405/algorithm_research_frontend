@@ -2,7 +2,7 @@
 
 > 对应论文：Speech Watermarking with Discrete Intermediate Representations（AAAI 2025，arXiv:2412.13917v1）。
 >
-> 当前状态：核心模块、两阶段训练脚本、统一推理 API 和工程烟雾验证已完成；**尚未在 LibriTTS 上完成正式训练，没有可宣称有效的正式权重或论文级指标**。
+> 当前状态：核心模块、两阶段训练脚本、统一推理 API 和工程烟雾验证已完成；正在使用按说话人隔离的 LibriTTS 60 分钟数据包开展第一阶段训练。已有小规模实验与诊断结果如下。
 
 ## 0. 课程选题背景与复现范围
 
@@ -481,6 +481,49 @@ python -m discretewm_lite.train_stage1 `
 
 重点观察：验证损失、码本使用率、masked restoration accuracy。若恢复准确率长期接近随机水平，应先排查数据、码本和训练配置，不得伪造 BER。
 
+### 6.1 LibriTTS 60 分钟数据包与当前训练
+
+本轮使用 `A046_MemberA_Training_Data_60min.zip`，30 分钟包的全部条目均包含在 60 分钟包中，因此不重复混合。压缩包 CRC 检查通过，652 条 WAV 全部通过 PCM16、单声道、24 kHz、样本数及 WAV/PCM SHA-256 校验。源训练部分为 640 条、3600.210542 秒，源验证部分为 12 条、80.58 秒。
+
+为了保留独立测试集，将源训练部分中说话人 2518 的 46 条音频全部留出为 test。最终 `data/libritts_60min/manifest.csv` 按说话人隔离，路径均已核验：
+
+| split | 条数 | 时长 | 说话人 |
+| --- | ---: | ---: | --- |
+| train | 594 | 3262.930171 秒（54.38 分钟） | 1263、3168、6367、6454、669、7190、831、909 |
+| val | 12 | 80.579999 秒 | 1462、3000 |
+| test | 46 | 337.280377 秒（5.62 分钟） | 2518 |
+
+校验与划分记录见 `results/model/data60/validation.json` 和 `split.json`。数据包、WAV 和 manifest 均不提交 Git。
+
+新增 `discretewm_lite.benchmark_training`，直接调用生产模型与 `stage1_batch`，使用 hidden=128、CVQ、1 秒固定随机波形，对每档 batch size 预热 1 步并测量 3 步。当前 Windows CPU 环境为 PyTorch 2.16.0+cpu、14 个计算线程，无 CUDA：
+
+| batch size | 平均单步耗时 | 预计 1000 步 | 预计 5000 步 |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.1351 秒 | 2.25 分钟 | 0.19 小时 |
+| 2 | 0.1312 秒 | 2.19 分钟 | 0.18 小时 |
+| 4 | 0.1735 秒 | 2.89 分钟 | 0.24 小时 |
+| 8 | 0.2587 秒 | 4.31 分钟 | 0.36 小时 |
+
+这些是不含真实数据读取和验证的正向、反向及优化器耗时。首轮配置选择 batch size 4，在批内统计稳定性与吞吐量之间折中，训练预算 5000 步、每 250 步验证一次。完整逐次结果见 `results/model/data60/benchmark.json`。
+
+真实 manifest 的 2 步冒烟及从第 2 步续到第 4 步均已通过：训练集 594 条、验证集 12 条，续训日志明确记录 `initial_step=2`，验证随机种子为 42，验证损失均为有限值。日志与摘要位于 `results/model/libritts_60min_smoke/`，其临时权重不提交 Git。
+
+第一阶段复现命令：
+
+```powershell
+# 先运行资源基准（可选）
+.\.venv\Scripts\python.exe -m discretewm_lite.benchmark_training --device cpu
+
+# 正式训练
+.\.venv\Scripts\python.exe -m discretewm_lite.train_stage1 `
+  --config configs/stage1_libritts_60min.yaml --device cpu
+
+# 中断后从最近验证点续到 5000 总步数
+.\.venv\Scripts\python.exe -m discretewm_lite.train_stage1 `
+  --config configs/stage1_libritts_60min.yaml --device cpu `
+  --resume checkpoints/libritts_60min_stage1/stage1_train.pt
+```
+
 ## 7. 第二阶段训练
 
 第一阶段权重存在且验证链路正常后运行：
@@ -511,6 +554,13 @@ python -m discretewm_lite.train_stage2 `
 ```
 
 续训会校验模型结构及来源第一阶段权重的步数。第一阶段仍保持冻结，只恢复 Manipulator 的优化器与训练进度。
+
+60 分钟数据包对应第二阶段配置为 `configs/stage2_libritts_60min.yaml`，初始预算同为 5000 步。只有第一阶段完成并选定验证权重后才启动：
+
+```powershell
+.\.venv\Scripts\python.exe -m discretewm_lite.train_stage2 `
+  --config configs/stage2_libritts_60min.yaml --device cpu
+```
 
 第二阶段尚未训练成功时，可交付第一阶段权重，但必须在报告中写明使用了最近同奇偶性码字替代，不得宣称已复现 Manipulator 的音质收益。
 
