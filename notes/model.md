@@ -270,6 +270,27 @@ python -m discretewm_lite.diagnose_token_gain `
   --audio-dir outputs/libritts_60min_manipulator_retention --device cpu
 ```
 
+### 0.12 替代 Token 一致性损失的梯度方向检查
+
+既有合成 Decoder 实验中，原 Token 与替换 Token 的最近模板准确率已在 1000 步时均达到 100%，继续在相同合成任务上叠加一致性损失没有区分度。因此新增 `diagnose_consistency_gradient.py`，直接在当前 60 分钟第一阶段 best 2250 权重上检查真实优化方向，不更新或保存权重。
+
+诊断固定 batch size 4、mask ratio 0.3、seed 42，在 train 和 val 各取中心裁剪的前三批，共各 1,080 个掩码 Token。每个掩码 Token 替换为最近反奇偶码字；重建损失仍指向原始频谱，一致性损失使用冻结 Encoder 的奇偶分组 soft-VQ 回环。通过两次 `autograd.grad` 分别计算两类损失对 Decoder 参数的梯度余弦，不写入 `parameter.grad`。预先规定：只有 train 和 val 的平均余弦均为正且没有任何负余弦批次，才建议进入真实训练。
+
+| split | 平均重建损失 | 平均一致性损失 | 一致性准确率 | 平均梯度余弦 | 余弦范围 | 负余弦批次 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| train | 0.090203 | 0.715667 | 20.37% | 0.188622 | 0.111956 至 0.301287 | 0/3 |
+| val | 0.086393 | 0.715494 | 9.07% | 0.098505 | -0.090988 至 0.281481 | 1/3 |
+
+train 的三个方向均为正，但 val 第二批为负，且 val 平均余弦接近零，因此未通过预设门槛。该结果说明当前测量的梯度方向不稳定，不能据此断言两类目标始终冲突，也没有依据直接扩大为正式训练。本轮不新增一致性训练配置、不启动第一阶段重训，原交付权重保持不变。相同命令重复运行后的两份 JSON 逐字节一致，记录位于 `results/model/libritts_60min_consistency_gradient/summary.json`。
+
+```powershell
+.\.venv\Scripts\python.exe -m discretewm_lite.diagnose_consistency_gradient `
+  --checkpoint checkpoints/libritts_60min_stage1/stage1.pt `
+  --manifest data/libritts_60min/manifest.csv `
+  --output results/model/libritts_60min_consistency_gradient/summary.json `
+  --batch-size 4 --max-batches 3 --mask-ratio 0.3 --seed 42 --device cpu
+```
+
 ## 1. 当前交付边界
 
 | 分工项 | 当前产物 | 状态说明 |
@@ -284,7 +305,7 @@ python -m discretewm_lite.diagnose_token_gain `
 | A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复及真实日志；支持验证点断点续训 |
 | A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；支持验证点断点续训 |
 | A10 推理接口 | `api.py`、`infer.py` | 冻结的 `embed`/`extract` 签名，可独立 import 和跨进程运行 |
-| A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 20 项自动测试通过；支持确定性验证、train/val/test 分流评估及 PCM16 写盘重读 |
+| A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 21 项自动测试通过；支持确定性验证、train/val/test 分流评估及 PCM16 写盘重读 |
 | A12 报告算法材料 | 本文 | 方法、复现差异、失败边界可整理进报告 |
 | A13 PPT 理论与算法 | 暂不交付 | 本轮不将诊断 PPT 纳入仓库；完整课程 PPT 后续与 B 的内容整合 |
 
@@ -711,13 +732,13 @@ $env:DISCRETEWM_DEVICE = "cpu"
 python -m unittest discover -s discretewm_lite/tests -v
 ```
 
-当前 20 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、冻结 Encoder 时回环梯度仅到达 Decoder、奇偶分组回环公式与梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、续训模型/优化器/CVQ/随机状态恢复、验证中心裁剪一致性、固定验证掩码及训练随机状态隔离、固定选帧一致性、API 跨进程提取、异常处理。
+当前 21 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、相反损失梯度余弦及梯度不累积、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、冻结 Encoder 时回环梯度仅到达 Decoder、奇偶分组回环公式与梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、续训模型/优化器/CVQ/随机状态恢复、验证中心裁剪一致性、固定验证掩码及训练随机状态隔离、固定选帧一致性、API 跨进程提取、异常处理。
 
 另已完成真实两阶段续训回归：各先训练 2 步，再从 `initial_step=2` 续到第 4 步。第一阶段与第二阶段的 best/last 均为第 4 步，训练状态中的最佳损失也正确保留；两次确定性验证指标一致，验证前后训练随机状态不变。`--split test` 已用单条临时分流样本完成 PCM16 写盘重读和提取链路检查；该检查只验证分流 wiring，不计作独立测试性能。记录见 `results/model/resume_regression/summary.json` 及两阶段 JSONL。
 
 `results/model/smoke/` 保存了 CPU 上两条合成正弦训练样本、一条验证样本，两阶段各 2 步的真实 JSONL 日志。摘要为：
 
-- 20 项自动测试通过。
+- 21 项自动测试通过。
 - 两阶段训练、验证、权重保存、断点续训和独立嵌入/提取均跑通。
 - 输入水印 `10110010`，未充分训练模型输出 `11111111`，BER=0.5。
 - 该结果仅说明工程链路可运行，**不是有效模型结果，更不能与论文表格比较**。
@@ -737,8 +758,8 @@ python -m unittest discover -s discretewm_lite/tests -v
 ## 12. 下一步最短路径
 
 1. 当前两阶段各 5000 步、独立 test 和实际 Manipulator 修改位诊断均已完成；诊断确认主要瓶颈是 Decoder 对替代 Token 的响应，而非零覆盖候选或 PCM16 量化。
-2. 后续若继续改进，需要重新设计第一阶段训练实验，使 Decoder 在 val 上能够对替代 Token 产生可重编码的响应；不再把全候选搜索或单纯延长第二阶段作为修补方案。
-3. 只有新实验在 val 上同时改善 BER、完整正确样本和修改位保留时，才更新选定权重并重新运行独立 test。
+2. 替代 Token 一致性损失的只读梯度检查已完成：val 平均余弦接近零且存在负余弦批次，未进入真实训练。后续可优先研究如何降低 Decoder 对未掩码频谱上下文的依赖，再验证替代 Token 响应。
+3. 只有新实验在 val 上同时改善 BER、完整正确样本和修改位保留时，才更新选定权重并重新运行独立 test；本轮不运行 test，也不修改交付权重。
 4. 若获得更充分的数据与计算资源，再扩展到 `data/libritts_full/` 和对应 full 配置；B 继续使用现有 `embed`/`extract` 签名，当前选定权重为 `checkpoints/libritts_60min_stage2/stage2.pt`。
 5. 汇报可使用两阶段训练曲线、数据划分表、第 6.1/7 节真实指标及第 0.11 节分环节诊断；test 结果不参与模型选择。
 

@@ -1,0 +1,111 @@
+{
+  "scope": "read_only_decoder_gradient_relation",
+  "checkpoint": "checkpoints\\libritts_60min_stage1\\stage1.pt",
+  "checkpoint_step": 2250,
+  "checkpoint_sha256": "0ec18be530b33a4699dfae2cf062159714a5fa24dba3bd0617667824fd609f14",
+  "manifest": "data/libritts_60min/manifest.csv",
+  "seed": 42,
+  "batch_size": 4,
+  "max_batches_per_split": 3,
+  "mask_ratio": 0.3,
+  "replacement_rule": "nearest_opposite_parity_for_every_masked_token",
+  "consistency_objective": "frozen_encoder_grouped_parity_soft_vq",
+  "model_updated": false,
+  "checkpoint_saved": false,
+  "splits": {
+    "train": {
+      "batch_count": 3,
+      "masked_token_count": 1080,
+      "mean_reconstruction_loss": 0.09020345658063889,
+      "mean_consistency_loss": 0.7156665722529093,
+      "mean_consistency_accuracy": 0.20370370149612427,
+      "mean_cosine_similarity": 0.18862220893303552,
+      "median_cosine_similarity": 0.15262402594089508,
+      "min_cosine_similarity": 0.11195593327283859,
+      "max_cosine_similarity": 0.3012866675853729,
+      "negative_cosine_batch_count": 0,
+      "negative_cosine_batch_fraction": 0.0,
+      "batches": [
+        {
+          "batch_index": 0,
+          "masked_token_count": 360,
+          "reconstruction_loss": 0.09402439743280411,
+          "consistency_loss": 0.7188441157341003,
+          "consistency_accuracy": 0.22777777910232544,
+          "reconstruction_gradient_norm": 0.1951352059841156,
+          "consistency_gradient_norm": 0.06553282588720322,
+          "cosine_similarity": 0.11195593327283859
+        },
+        {
+          "batch_index": 1,
+          "masked_token_count": 360,
+          "reconstruction_loss": 0.09727192670106888,
+          "consistency_loss": 0.710917592048645,
+          "consistency_accuracy": 0.23055554926395416,
+          "reconstruction_gradient_norm": 0.15789832174777985,
+          "consistency_gradient_norm": 0.03570796921849251,
+          "cosine_similarity": 0.15262402594089508
+        },
+        {
+          "batch_index": 2,
+          "masked_token_count": 360,
+          "reconstruction_loss": 0.07931404560804367,
+          "consistency_loss": 0.7172380089759827,
+          "consistency_accuracy": 0.1527777761220932,
+          "reconstruction_gradient_norm": 0.2708522379398346,
+          "consistency_gradient_norm": 0.04946812614798546,
+          "cosine_similarity": 0.3012866675853729
+        }
+      ],
+      "consistent_direction": true
+    },
+    "val": {
+      "batch_count": 3,
+      "masked_token_count": 1080,
+      "mean_reconstruction_loss": 0.08639255414406459,
+      "mean_consistency_loss": 0.7154937187830607,
+      "mean_consistency_accuracy": 0.09074074278275172,
+      "mean_cosine_similarity": 0.09850479414065678,
+      "median_cosine_similarity": 0.10502215474843979,
+      "min_cosine_similarity": -0.09098835289478302,
+      "max_cosine_similarity": 0.2814805805683136,
+      "negative_cosine_batch_count": 1,
+      "negative_cosine_batch_fraction": 0.3333333333333333,
+      "batches": [
+        {
+          "batch_index": 0,
+          "masked_token_count": 360,
+          "reconstruction_loss": 0.08626044541597366,
+          "consistency_loss": 0.7137724757194519,
+          "consistency_accuracy": 0.08611111342906952,
+          "reconstruction_gradient_norm": 0.22042997181415558,
+          "consistency_gradient_norm": 0.06994597613811493,
+          "cosine_similarity": 0.10502215474843979
+        },
+        {
+          "batch_index": 1,
+          "masked_token_count": 360,
+          "reconstruction_loss": 0.08001679182052612,
+          "consistency_loss": 0.7123979330062866,
+          "consistency_accuracy": 0.1111111119389534,
+          "reconstruction_gradient_norm": 0.25350069999694824,
+          "consistency_gradient_norm": 0.07852631062269211,
+          "cosine_similarity": -0.09098835289478302
+        },
+        {
+          "batch_index": 2,
+          "masked_token_count": 360,
+          "reconstruction_loss": 0.09290042519569397,
+          "consistency_loss": 0.7203107476234436,
+          "consistency_accuracy": 0.07500000298023224,
+          "reconstruction_gradient_norm": 0.2131355255842209,
+          "consistency_gradient_norm": 0.04840737581253052,
+          "cosine_similarity": 0.2814805805683136
+        }
+      ],
+      "consistent_direction": false
+    }
+  },
+  "consistency_training_recommended": false,
+  "decision_rule": "Recommend training only when train and val both have positive mean cosine and no negative-cosine batch"
+}

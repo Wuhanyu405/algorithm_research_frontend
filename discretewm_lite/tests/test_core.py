@@ -15,6 +15,7 @@ from discretewm_lite.checkpoint import (
 from discretewm_lite.audio import write_pcm16_mono
 from discretewm_lite.config import ModelConfig
 from discretewm_lite.data import SpeechManifestDataset
+from discretewm_lite.diagnose_consistency_gradient import gradient_relation
 from discretewm_lite.losses import MultiResolutionSTFTLoss
 from discretewm_lite.models.blocks import random_frame_mask
 from discretewm_lite.models.model import DiscreteWMLite
@@ -75,6 +76,17 @@ class CoreModelTest(unittest.TestCase):
         gradient = model.encoder.backbone.input_projection.weight.grad
         self.assertIsNotNone(gradient)
         self.assertGreater(gradient.abs().sum().item(), 0.0)
+
+    def test_gradient_relation_detects_opposing_losses_without_accumulation(self):
+        parameter = torch.nn.Parameter(torch.tensor([1.0, 2.0]))
+        direction = torch.tensor([2.0, -3.0])
+        reconstruction = (parameter * direction).sum()
+        consistency = (parameter * -direction).sum()
+        relation = gradient_relation(reconstruction, consistency, [parameter])
+        self.assertAlmostEqual(relation["cosine_similarity"], -1.0, places=6)
+        self.assertAlmostEqual(relation["reconstruction_gradient_norm"], 3.6055513, places=6)
+        self.assertAlmostEqual(relation["consistency_gradient_norm"], 3.6055513, places=6)
+        self.assertIsNone(parameter.grad)
 
     def test_decoder_preserves_unmasked_frames(self):
         model = DiscreteWMLite(tiny_config())
