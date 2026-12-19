@@ -74,6 +74,12 @@ class DiscreteWMLite(nn.Module):
         if mask.shape != token_ids.shape or mask.dtype != torch.bool:
             raise ValueError("mask must match token IDs and be boolean")
         masked_input = log_magnitude.masked_fill(mask.unsqueeze(-1), 0.0)
+        if self.training and self.config.decoder_context_dropout > 0.0:
+            context_drop = (
+                torch.rand(token_ids.shape, device=token_ids.device)
+                < self.config.decoder_context_dropout
+            ) & ~mask
+            masked_input = masked_input.masked_fill(context_drop.unsqueeze(-1), 0.0)
         if token_vectors is None:
             token_vectors = self.quantizer.embedding(token_ids)
         elif token_vectors.shape != (*token_ids.shape, self.config.codebook_dim):

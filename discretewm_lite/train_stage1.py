@@ -410,6 +410,7 @@ def main() -> None:
         token_cycle_objective=token_cycle_objective,
         masked_restoration_weight=masked_restoration_weight,
         validation_seed=validation_seed,
+        decoder_context_dropout=model.config.decoder_context_dropout,
         cvq_enabled=model.quantizer.cvq_enabled,
         cvq_decay=model.quantizer.cvq_decay,
         cvq_anchor=model.quantizer.cvq_anchor,

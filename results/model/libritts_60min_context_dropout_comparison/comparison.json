@@ -1,0 +1,52 @@
+{
+  "experiment": "decoder_context_dropout_single_variable_stage1",
+  "runs": {
+    "control": {
+      "decoder_context_dropout": 0.0,
+      "checkpoint_step": 1000,
+      "best_validation_loss": 0.5087538361549377,
+      "watermarked_correct_bits": 50,
+      "bit_count": 96,
+      "watermarked_ber": 0.4791666666666667,
+      "watermarked_exact_sample_count": 0,
+      "sample_count": 12,
+      "required_change_survived_reconstruction_count": 4,
+      "required_token_change_count": 44,
+      "required_change_survival_rate": 0.09090909090909091,
+      "disk_reencoded_parity_correct_count": 54,
+      "restorer_agrees_with_disk_reencoded_parity_count": 80,
+      "mean_snr_db": 32.74726802288526,
+      "min_snr_db": 28.287629520193565
+    },
+    "dropout30": {
+      "decoder_context_dropout": 0.3,
+      "checkpoint_step": 1000,
+      "best_validation_loss": 0.7659546534220377,
+      "watermarked_correct_bits": 48,
+      "bit_count": 96,
+      "watermarked_ber": 0.5,
+      "watermarked_exact_sample_count": 0,
+      "sample_count": 12,
+      "required_change_survived_reconstruction_count": 6,
+      "required_token_change_count": 49,
+      "required_change_survival_rate": 0.12244897959183673,
+      "disk_reencoded_parity_correct_count": 48,
+      "restorer_agrees_with_disk_reencoded_parity_count": 96,
+      "mean_snr_db": 32.816496927639186,
+      "min_snr_db": 27.70912742857131
+    }
+  },
+  "deltas_dropout30_minus_control": {
+    "watermarked_ber": 0.020833333333333315,
+    "required_change_survival_rate": 0.03153988868274582,
+    "watermarked_exact_sample_count": 0,
+    "mean_snr_db": 0.06922890475392762
+  },
+  "extension_checks": {
+    "ber_strictly_lower": false,
+    "retention_strictly_higher": true,
+    "exact_samples_not_reduced": true,
+    "mean_snr_drop_at_most_0_5_db": true
+  },
+  "extend_training": false
+}

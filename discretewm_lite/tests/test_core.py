@@ -86,6 +86,35 @@ class CoreModelTest(unittest.TestCase):
         reconstructed = model.decode_tokens(token_ids, magnitude, mask)
         self.assertTrue(torch.equal(reconstructed[~mask], magnitude[~mask]))
 
+    def test_decoder_context_dropout_only_applies_to_training_context(self):
+        model = DiscreteWMLite(tiny_config())
+        model.config.decoder_context_dropout = 1.0
+        model.config.validate()
+        log_magnitude = torch.randn(1, 6, model.config.num_frequencies)
+        token_ids = torch.tensor([[0, 1, 2, 3, 4, 5]])
+        mask = torch.tensor([[True, False, True, False, False, False]])
+        zero_context = log_magnitude.masked_fill(~mask.unsqueeze(-1), 0.0)
+        model.eval()
+        with torch.no_grad():
+            baseline = model.decode_tokens(token_ids, log_magnitude, mask)
+            expected = model.decode_tokens(token_ids, zero_context, mask)
+            eval_again = model.decode_tokens(token_ids, log_magnitude, mask)
+        self.assertTrue(torch.equal(eval_again, baseline))
+
+        model.train()
+        actual = model.decode_tokens(token_ids, log_magnitude, mask)
+        self.assertTrue(torch.equal(actual[~mask], log_magnitude[~mask]))
+        self.assertTrue(torch.equal(actual[mask], expected[mask]))
+        self.assertFalse(torch.allclose(actual[mask], baseline[mask]))
+        actual[mask].square().mean().backward()
+        gradient = model.decoder.input_projection.weight.grad
+        self.assertIsNotNone(gradient)
+        self.assertTrue(torch.isfinite(gradient).all())
+        self.assertGreater(gradient.abs().sum().item(), 0.0)
+        for invalid_dropout in (-0.1, 1.1, float("nan"), float("inf")):
+            with self.subTest(dropout=invalid_dropout), self.assertRaises(ValueError):
+                ModelConfig(decoder_context_dropout=invalid_dropout).validate()
+
     def test_manipulator_forward_and_parity_constraint(self):
         model = DiscreteWMLite(tiny_config())
         token_ids = torch.tensor([[0, 1, 2, 3, 4, 5]])
