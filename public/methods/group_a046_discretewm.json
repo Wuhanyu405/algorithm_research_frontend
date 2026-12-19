@@ -2,17 +2,17 @@
   "schema_version": "1.0",
   "id": "group_a046_discretewm",
   "title": "语音离散量化水印",
-  "english": "Speech Watermarking with Discrete Quantization",
+  "english": "Speech Watermarking with Discrete Intermediate Representations",
   "category": "内容水印",
   "summary": "真实语音嵌入、提取、失真实验，以及可选同步恢复研究。",
-  "description": "A046 研究 AAAI 2025 DiscreteWM。默认 DCT-QIM 为成员 B 的稳定 CPU 基线，支持8/32位；B 扩展同步恢复（粗细/致密搜索）另选研究模式，TinySpectralVQ 为离线研究。成员 A Stage2 训练后的论文近似复现模型提供严格回读和研究诊断两种入口；诊断展示真实预测、BER及未恢复的 WAV。正式模型使用独立 CPU/GPU 神经环境；云端基线与神经推理服务独立。",
+  "description": "A046 近似复现 AAAI 2025 Speech Watermarking with Discrete Intermediate Representations。输入为24 kHz单声道PCM16 WAV、最多5 MiB。默认 DCT-QIM 为成员 B 自行实现的稳定 CPU 基线，支持8/32位；同步粗细/致密搜索为 B 扩展研究（最长8秒）。成员 A 正式 Stage2 提供严格回读和研究诊断，最长8秒（云端神经服务4秒），正式独立评估0/360完整恢复；诊断保留实际预测、BER和失败 WAV。无权重时显示不可用，云端基线和正式模型各用独立服务。",
   "team": "A046",
-  "version": "8.0.0",
+  "version": "8.0.1",
   "runtime": "Python · CPU",
   "inputs": [
     {
       "name": "input_file",
-      "label": "语音 WAV",
+      "label": "语音 WAV（24 kHz、单声道、PCM16）",
       "kind": "audio",
       "accept": [
         "audio/wav",
@@ -205,7 +205,7 @@
   "examples": [
     {
       "title": "LibriSpeech 真人朗读",
-      "description": "使用《The Ashiel Mystery》的公开朗读片段，嵌入 10100101。浏览器可播放原音和实际输出。",
+      "description": "原公开朗读输入及DCT-QIM实际含水印输出，使用10100101、8位、固定位置、量化步长0.28；对比声音并重新提取验证。",
       "input": {
         "src": "samples/group_a046_discretewm/input.wav",
         "kind": "audio",
@@ -217,6 +217,30 @@
         "label": "含水印语音"
       },
       "parameters": {
+        "operation": "embed_extract",
+        "watermark": "10100101",
+        "bit_length": "8",
+        "strength": 0.28,
+        "backend": "baseline",
+        "position_mode": "fixed"
+      }
+    },
+    {
+      "title": "正式 Stage2 真实诊断（2秒）",
+      "description": "原公开语音裁剪2秒，正式权重固定位置8位诊断输出，输入10100101，实际提取11110101，BER25%，完整恢复失败；可试听真实输出并独立提取。",
+      "input": {
+        "src": "samples/group_a046_discretewm/stage2-demo-input.wav",
+        "kind": "audio",
+        "label": "短语音原音"
+      },
+      "output": {
+        "src": "samples/group_a046_discretewm/stage2-demo-output.wav",
+        "kind": "audio",
+        "label": "正式模型实际诊断输出"
+      },
+      "parameters": {
+        "backend": "discretewm_lite_diagnostic",
+        "position_mode": "fixed",
         "operation": "embed_extract",
         "watermark": "10100101",
         "bit_length": "8",

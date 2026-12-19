@@ -9,3 +9,7 @@
 | `sense_and_sensibility.wav` | *Sense and Sensibility*，第 18 章，Heather Barnett | [Ogg](https://github.com/librosa/data/blob/38f4b06556fa0ff1acda5e677d8ba05d1bc0fff0/audio/198-209-0000.ogg) · [署名](https://github.com/librosa/data/blob/38f4b06556fa0ff1acda5e677d8ba05d1bc0fff0/audio/198-209-0000.txt) |
 
 下载对应 Ogg 后可使用 `ffmpeg -i source.ogg -ac 1 -ar 24000 -c:a pcm_s16le output.wav` 进行转换。librosa 也提供 [哈希清单](https://github.com/librosa/librosa/blob/main/librosa/util/example_data/registry.txt)。
+
+## 正式 Stage2 短样例
+
+stage2-demo-input.wav 是上表 input.wav 的前 2 秒，保留相同 CC BY 4.0 署名。stage2-demo-output.wav 是固定 A 源码和正式 Stage2 权重实际处理的修改版。8 位 10100101、seed 42、fixed，预测 11110101，BER 25%，完整恢复失败。来源、朗读者及许可与上表一致。两文件用于展示真实失败样本。

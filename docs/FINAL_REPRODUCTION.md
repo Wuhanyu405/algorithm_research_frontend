@@ -4,7 +4,13 @@
 
 ## 独立神经环境
 
-Linux: python3 -m venv neural-venv；安装算法 requirements.txt 后执行 neural-venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple 'torch==2.11.0+cpu' 'PyYAML==6.0.5'。核对 torch.version.cuda 为 None。Windows 使用已核验神经环境或从官方索引安装对应 PyTorch。A 原依赖见根 requirements-model.txt；固定版本差异使用实测兼容性说明。
+Linux: python3 -m venv neural-venv；安装算法 requirements.txt 后执行 neural-venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple 'torch==2.11.0+cpu' 'PyYAML==6.0.5'。核对 torch.version.cuda 为 None。Windows 使用单独 Python 3.13 venv，依次安装算法 requirements.txt 及 GPU 官方 wheel（已验证 torch 2.11.0+cu126、NumPy 2.3.5、SciPy 1.17.0、PyYAML 6.0.5）。保留 A 原训练依赖 requirements-model.txt（训练版本与实测推理版本不同）。无 GPU 时使用官方 CPU 索引。以 PowerShell 为例（仓库根目录）：
+
+    python -m venv neural-venv
+    neural-venv\Scripts\python.exe -m pip install -r algorithms/group_a046_discretewm/requirements.txt numpy==2.3.5 scipy==1.17.0 PyYAML==6.0.5
+    neural-venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cu126 torch==2.11.0+cu126
+
+云端使用上文 CPU 版本，无需 CUDA。
 
 设 A046_CHECKPOINT_PATH 为权重文件、A046_CHECKPOINT_SHA256 为上述哈希、A046_MODEL_REVISION 为 3acd44666656dcbb31a2a67f042bea5dbe8c8d29、PYTHONPATH 为仓库根及算法目录、DISCRETEWM_DEVICE=cpu、TORCH_FORCE_WEIGHTS_ONLY_LOAD=1。从算法目录用神经解释器运行 deploy.stage4.serve --frontend <已构建的静态目录> --host 127.0.0.1 --port 8001。静态配置需匹配浏览器的本地转发端口。ECS 独立服务脚本 deploy/stage8/install_neural_ecs.sh 接收经核验候选发布包、SHA256、提交和 Stage2 权重；仅在隔离 venv 已准备时运行，保留原基线服务。CPU线程1、并发1、最长4秒、systemd MemoryHigh1200M/Max1600M。Windows 默认最长8秒。
 

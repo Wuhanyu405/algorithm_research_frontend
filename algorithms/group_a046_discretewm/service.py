@@ -212,9 +212,21 @@ def create_app(allowed_origins=None):
             backend = params.get("backend", "baseline")
             if operation in ("robustness", "sync_extract") and backend != "baseline":
                 return jsonify(error="失真分析和同步搜索只适用于 DCT-QIM 基线。"), 400
+            mode = params.get("position_mode", "fixed")
+            if backend not in ("baseline", "discretewm_lite", "discretewm_lite_smoke", "discretewm_lite_diagnostic"):
+                return jsonify(error="算法选择无效。"), 400
+            if mode not in (("fixed",) if backend == "baseline" else ("fixed", "localized")):
+                return jsonify(error="当前算法不支持该位置模式。"), 400
+            if operation in ("embed_extract", "robustness"):
+                bits = params.get("watermark", "10100101")
+                if not isinstance(bits, str) or len(bits) not in (8, 32) or set(bits) - {"0", "1"}:
+                    return jsonify(error="水印须为8或32位二进制字符串。"), 400
+            else:
+                width = str(params.get("bit_length", "8"))
+                if width not in ("8", "32"):
+                    return jsonify(error="提取水印长度须为8或32位。"), 400
             role = None
             model = None
-            mode = params.get("position_mode", "fixed")
             diagnostic = backend in ("discretewm_lite_smoke", "discretewm_lite_diagnostic")
             if backend in ("discretewm_lite", "discretewm_lite_smoke", "discretewm_lite_diagnostic"):
                 role = "smoke" if backend == "discretewm_lite_smoke" else "formal"
@@ -241,7 +253,7 @@ def create_app(allowed_origins=None):
                         files["watermarked.wav"] = destination.read_bytes()
                 elif operation in ("embed_extract", "robustness"):
                     destination = Path(workdir) / "watermarked.wav"
-                    report = pipeline.embed(source, destination, params.get("watermark", "10100101"), **options)
+                    report = pipeline.embed(source, destination, bits, **options)
                     files["watermarked.wav"] = destination.read_bytes()
                     message = "水印已嵌入，重新读取 WAV 校验成功。"
                     if operation == "robustness":
@@ -252,17 +264,11 @@ def create_app(allowed_origins=None):
                         message = ("失真后成功恢复水印。"
                                    if analysis["metrics"]["complete_recovery"] else "失真后未能恢复完整水印。")
                 elif operation == "sync_extract":
-                    bit_length = params.get("bit_length", "8")
-                    if not str(bit_length).isascii() or not str(bit_length).isdigit():
-                        return jsonify(error="水印长度须为正整数。"), 400
-                    report = sync_report(source, int(bit_length), pipeline.strength, params.get("sync_mode", "coarse"))
+                    report = sync_report(source, int(width), pipeline.strength, params.get("sync_mode", "coarse"))
                     result = "已恢复并通过校验" if report["valid"] else "未恢复可信水印"
                     message = f"同步搜索（研究）：{result}，耗时 {report['search_ms']:.1f} ms。"
                 else:
-                    bit_length = params.get("bit_length", "8")
-                    if not str(bit_length).isascii() or not str(bit_length).isdigit():
-                        return jsonify(error="水印长度须为正整数。"), 400
-                    report = pipeline.extract(source, int(bit_length), **options)
+                    report = pipeline.extract(source, int(width), **options)
                     if report["valid"] is None:
                         message = "已返回模型预测位串。"
                     elif report["valid"]:
