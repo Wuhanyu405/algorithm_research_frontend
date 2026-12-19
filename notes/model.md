@@ -241,6 +241,35 @@ python -m discretewm_lite.diagnose_token_gain `
 
 完整逐样本结果位于 `results/model/token_gain_original/` 和 `results/model/token_gain_cvq_reconstruction/`。
 
+### 0.11 60 分钟第二阶段权重的实际修改位诊断
+
+在 60 分钟两阶段训练完成后，新增 `diagnose_manipulator_retention.py`，对第二阶段实际选择的全部 96 个 val 水印位追踪同一次 8 帧掩码重建，而不是用最近反奇偶 fallback 代替 Manipulator。训练集全局扫描覆盖 979,396 帧，118/128 个码字活跃，全局 perplexity 为 11.6078；96 个实际选中 Token 均在训练集中出现过，因此此次问题不能归因于 Manipulator 选择了零覆盖码字。
+
+| 49 个必须改变奇偶性的位 | 正确 / 保留数 | 比例 |
+| --- | ---: | ---: |
+| Decoder 直接输出精确等于所选 Token | 5/49 | 10.20% |
+| Decoder 直接输出重编码奇偶正确 | 6/49 | 12.24% |
+| 内存 iSTFT/STFT 后重编码奇偶正确 | 10/49 | 20.41% |
+| PCM16 写盘重读后重编码奇偶正确 | 10/49 | 20.41% |
+| PCM16 后 Restorer 正确 | 15/49 | 30.61% |
+| Decoder 直接输出回到原 Token | 36/49 | 73.47% |
+
+内存与 PCM16 的 96 个重编码 Token 全部一致，所以本次 PCM16 量化没有额外改变 Token。全部 96 位的 Restorer 正确数为 61，与第 7 节 val 评估的 61/96 完全一致；逐样本 SNR、磁盘 Token 和 Restorer 位也已交叉核对。主要丢失点在 Decoder 对替代 Token 的响应，Restorer 还有额外误判，但 PCM16 不是本轮瓶颈。
+
+独立的单帧最近反奇偶诊断中，12 个替换全部未精确重编码为所选 Token，11/12 直接回到原 Token。进一步遍历每个验证帧的全部 64 个反奇偶候选，共 768 次直接解码／重编码：只有 1/12 帧存在目标重编码奇偶候选，且 0/12 帧存在同时满足目标重编码奇偶与 Restorer 的候选。因此，当前没有依据把问题简化为 Manipulator 候选排序，也不采用全候选搜索作为推理修补。
+
+第二阶段相对第一阶段只改变 Manipulator 选择，其余网络与参数冻结；val BER 从 45.83% 降至 36.46%，修改位保留从 9/49 增至 10/49，说明该单变量替换有效但幅度有限。当前不据此启动新的训练变量。记录位于 `results/model/libritts_60min_manipulator_retention/`、`libritts_60min_decoder_sensitivity/` 和 `libritts_60min_candidate_retention/`。
+
+复现命令：
+
+```powershell
+.\.venv\Scripts\python.exe -m discretewm_lite.diagnose_manipulator_retention `
+  --checkpoint checkpoints/libritts_60min_stage2/stage2.pt `
+  --manifest data/libritts_60min/manifest.csv `
+  --output results/model/libritts_60min_manipulator_retention/summary.json `
+  --audio-dir outputs/libritts_60min_manipulator_retention --device cpu
+```
+
 ## 1. 当前交付边界
 
 | 分工项 | 当前产物 | 状态说明 |
@@ -707,11 +736,11 @@ python -m unittest discover -s discretewm_lite/tests -v
 
 ## 12. 下一步最短路径
 
-1. 当前两阶段各 5000 步及独立 test 已完成；后续优先针对 test 中仅 30/184 的修改位保留问题继续做 val 单变量实验，不直接延长第二阶段。
-2. 结合既有 Decoder 诊断，检查第二阶段选出的 Token 是否在第一阶段训练分布内，并在 val 上比较替换前后直接解码、重编码和 Restorer 三个环节。
+1. 当前两阶段各 5000 步、独立 test 和实际 Manipulator 修改位诊断均已完成；诊断确认主要瓶颈是 Decoder 对替代 Token 的响应，而非零覆盖候选或 PCM16 量化。
+2. 后续若继续改进，需要重新设计第一阶段训练实验，使 Decoder 在 val 上能够对替代 Token 产生可重编码的响应；不再把全候选搜索或单纯延长第二阶段作为修补方案。
 3. 只有新实验在 val 上同时改善 BER、完整正确样本和修改位保留时，才更新选定权重并重新运行独立 test。
 4. 若获得更充分的数据与计算资源，再扩展到 `data/libritts_full/` 和对应 full 配置；B 继续使用现有 `embed`/`extract` 签名，当前选定权重为 `checkpoints/libritts_60min_stage2/stage2.pt`。
-5. 汇报可使用两阶段训练曲线、数据划分表和第 6.1/7 节的真实指标；test 结果不参与模型选择。
+5. 汇报可使用两阶段训练曲线、数据划分表、第 6.1/7 节真实指标及第 0.11 节分环节诊断；test 结果不参与模型选择。
 
 ## 13. Git 操作：不改 main
 
