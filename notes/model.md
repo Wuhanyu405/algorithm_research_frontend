@@ -2,7 +2,7 @@
 
 > 对应论文：Speech Watermarking with Discrete Intermediate Representations（AAAI 2025，arXiv:2412.13917v1）。
 >
-> 当前状态：核心模块、两阶段训练脚本、统一推理 API 和工程烟雾验证已完成；正在使用按说话人隔离的 LibriTTS 60 分钟数据包开展第一阶段训练。已有小规模实验与诊断结果如下。
+> 当前状态：核心模块、两阶段训练脚本和统一推理 API 已完成；LibriTTS 60 分钟数据包上的两阶段各 5000 步训练、验证集选择及独立测试集评估均已完成。结果与后续改进方向如下。
 
 ## 0. 课程选题背景与复现范围
 
@@ -524,6 +524,21 @@ python -m discretewm_lite.train_stage1 `
   --resume checkpoints/libritts_60min_stage1/stage1_train.pt
 ```
 
+第一阶段 5000 步已于本机 CPU 完成，用时 902 秒，约 33.67 个训练 epoch。最佳验证总损失出现在第 2250 步：总损失 0.407045、掩码恢复准确率 92.43%、定位准确率 99.89%、码本使用率 19.01%、perplexity 6.8337。第 5000 步总损失回升到 0.622462，因此后续使用第 2250 步的最佳验证权重，而不是末步权重。
+
+对最佳第一阶段权重进行 val 固定位置、PCM16 写盘重读评估，结果为：
+
+| 指标 | 结果 |
+| --- | ---: |
+| BER | 45.83%（52/96 正确） |
+| 完整正确样本 | 0/12 |
+| 修改位保留 | 9/49（18.37%） |
+| 重编码奇偶正确 | 50/96 |
+| Restorer 与重编码奇偶一致 | 80/96 |
+| SNR 平均 / 最低 / 最高 | 33.7185 / 30.1942 / 38.1196 dB |
+
+未加水印音频的 Restorer 输出仍全部为 `11111111`，但带水印输出已不再全部为常数。掩码帧训练指标与最终水印 BER 仍有明显差距，主要需要继续观察替换 Token 经过 Decoder 后的保留情况。完整结果见 `results/model/libritts_60min_stage1/training_summary.json`、`val_summary.json` 和 `training_curves.png`；test 划分尚未用于本轮模型选择。
+
 ## 7. 第二阶段训练
 
 第一阶段权重存在且验证链路正常后运行：
@@ -561,6 +576,26 @@ python -m discretewm_lite.train_stage2 `
 .\.venv\Scripts\python.exe -m discretewm_lite.train_stage2 `
   --config configs/stage2_libritts_60min.yaml --device cpu
 ```
+
+第二阶段 5000 步已完成，用时 248 秒。最佳验证损失为第 5000 步的 0.543731，掩码 Token 准确率 80.99%。两阶段使用相同 val 音频、水印和 PCM16 重读流程，结果如下：
+
+| 第一阶段 / 第二阶段 | BER | 完整正确样本 | 修改位保留 | SNR 平均 / 最低（dB） |
+| --- | ---: | ---: | ---: | ---: |
+| 第一阶段 best 2250 | 45.83%（52/96 正确） | 0/12 | 9/49 | 33.7185 / 30.1942 |
+| 第二阶段 best 5000 | 36.46%（61/96 正确） | 0/12 | 10/49 | 33.7316 / 30.2025 |
+
+预先记录的选择规则为 val BER 优先，其次比较修改位保留和平均 SNR；第二阶段三项均优于第一阶段，因此选择第二阶段权重。随后仅对该权重运行说话人 2518 的独立 test，共 46 条音频、368 个比特：
+
+| 指标 | 独立 test 结果 |
+| --- | ---: |
+| BER | 42.39%（212/368 正确） |
+| 完整正确样本 | 0/46 |
+| 修改位保留 | 30/184（16.30%） |
+| 重编码奇偶正确 | 188/368 |
+| Restorer 与重编码奇偶一致 | 296/368 |
+| SNR 平均 / 最低 / 最高 | 32.8903 / 24.2930 / 38.4389 dB |
+
+第二阶段降低了验证 BER，但独立测试仍有 156/368 个错误位，且没有完整正确样本；当前主要问题仍是替换 Token 的重建保留率。完整记录见 `results/model/libritts_60min_selection.json`、两阶段目录下的训练摘要、逐条评估 JSON 和训练曲线 PNG。权重 SHA-256：第一阶段 `0ec18be530b33a4699dfae2cf062159714a5fa24dba3bd0617667824fd609f14`，第二阶段 `df42f51be7ccbcb67aa6ea80b9ae86dae6d609f399e54bf34d9adee0649e6129`。
 
 第二阶段尚未训练成功时，可交付第一阶段权重，但必须在报告中写明使用了最近同奇偶性码字替代，不得宣称已复现 Manipulator 的音质收益。
 
@@ -672,11 +707,11 @@ python -m unittest discover -s discretewm_lite/tests -v
 
 ## 12. 下一步最短路径
 
-1. 准备较大规模 LibriTTS 数据及按说话人划分的 `train/val/test` manifest，放入 `data/libritts_full/`，数据本体不提交 Git。
-2. 使用 `configs/stage1_libritts_full.yaml` 启动第一阶段；训练中断时通过对应 `stage1_train.pt` 续训，按验证集总损失选择 `stage1.pt`。
-3. 第一阶段完成后运行 `configs/stage2_libritts_full.yaml`，只训练 Manipulator，并使用第二阶段续训文件处理中断。
-4. 模型与参数确定后，用 `evaluate_fixed --split test` 做独立测试，保存 JSON、PCM16 音频、BER、修改位保留和 SNR。
-5. B 继续使用现有 `embed`/`extract` 签名；A 的新增续训文件不改变推理接口，正式权重路径由所选实验输出目录决定。
+1. 当前两阶段各 5000 步及独立 test 已完成；后续优先针对 test 中仅 30/184 的修改位保留问题继续做 val 单变量实验，不直接延长第二阶段。
+2. 结合既有 Decoder 诊断，检查第二阶段选出的 Token 是否在第一阶段训练分布内，并在 val 上比较替换前后直接解码、重编码和 Restorer 三个环节。
+3. 只有新实验在 val 上同时改善 BER、完整正确样本和修改位保留时，才更新选定权重并重新运行独立 test。
+4. 若获得更充分的数据与计算资源，再扩展到 `data/libritts_full/` 和对应 full 配置；B 继续使用现有 `embed`/`extract` 签名，当前选定权重为 `checkpoints/libritts_60min_stage2/stage2.pt`。
+5. 汇报可使用两阶段训练曲线、数据划分表和第 6.1/7 节的真实指标；test 结果不参与模型选择。
 
 ## 13. Git 操作：不改 main
 
