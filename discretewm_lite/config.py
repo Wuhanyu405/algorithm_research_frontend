@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ class ModelConfig:
     transformer_heads: int = 4
     transformer_ff_dim: int = 256
     dropout: float = 0.0
+    decoder_token_scale: float = 1.0
     mask_ratio_min: float = 0.1
     mask_ratio_max: float = 0.5
 
@@ -53,6 +55,8 @@ class ModelConfig:
             raise ValueError("mask ratios must satisfy 0 <= min <= max < 1")
         if not 0.0 <= self.dropout < 1.0:
             raise ValueError("dropout must be in [0, 1)")
+        if not math.isfinite(self.decoder_token_scale) or self.decoder_token_scale <= 0.0:
+            raise ValueError("decoder_token_scale must be finite and greater than 0")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

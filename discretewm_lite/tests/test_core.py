@@ -86,6 +86,33 @@ class CoreModelTest(unittest.TestCase):
         reconstructed = model.decode_tokens(token_ids, magnitude, mask)
         self.assertTrue(torch.equal(reconstructed[~mask], magnitude[~mask]))
 
+    def test_decoder_token_scale_changes_masked_output_and_backpropagates(self):
+        torch.manual_seed(123)
+        control = DiscreteWMLite(tiny_config())
+        scaled = DiscreteWMLite(tiny_config())
+        scaled.config.decoder_token_scale = 2.0
+        scaled.config.validate()
+        scaled.load_state_dict(control.state_dict())
+        log_magnitude = torch.randn(1, 6, control.config.num_frequencies)
+        token_ids = torch.tensor([[0, 1, 2, 3, 4, 5]])
+        mask = torch.tensor([[True, False, True, False, False, False]])
+
+        with torch.no_grad():
+            control_output = control.decode_tokens(token_ids, log_magnitude, mask)
+            scaled_output = scaled.decode_tokens(token_ids, log_magnitude, mask)
+        self.assertTrue(torch.equal(control_output[~mask], log_magnitude[~mask]))
+        self.assertTrue(torch.equal(scaled_output[~mask], log_magnitude[~mask]))
+        self.assertFalse(torch.allclose(control_output[mask], scaled_output[mask]))
+
+        scaled.decode_tokens(token_ids, log_magnitude, mask)[mask].square().mean().backward()
+        gradient = scaled.decoder.input_projection.weight.grad
+        self.assertIsNotNone(gradient)
+        self.assertTrue(torch.isfinite(gradient).all())
+        self.assertGreater(gradient.abs().sum().item(), 0.0)
+        for invalid_scale in (0.0, -1.0, float("nan"), float("inf")):
+            with self.subTest(scale=invalid_scale), self.assertRaises(ValueError):
+                ModelConfig(decoder_token_scale=invalid_scale).validate()
+
     def test_manipulator_forward_and_parity_constraint(self):
         model = DiscreteWMLite(tiny_config())
         token_ids = torch.tensor([[0, 1, 2, 3, 4, 5]])

@@ -1,0 +1,15 @@
+{
+  "experiment": "decoder_token_scale_single_variable_stage1",
+  "comparison_budget_steps": 1000,
+  "selection_split": "val",
+  "test_split_used_for_screening": false,
+  "control_config": "configs/stage1_libritts_60min_token_scale_control.yaml",
+  "experiment_config": "configs/stage1_libritts_60min_token_scale2.yaml",
+  "extension_requires_all": {
+    "watermarked_ber": "strictly_lower_than_control",
+    "required_change_survival_rate": "strictly_higher_than_control",
+    "watermarked_exact_sample_count": "greater_than_or_equal_to_control",
+    "mean_snr_drop_db": "at_most_0.5"
+  },
+  "delivery_policy": "Do not replace the existing delivery checkpoint unless the final two-stage validation result improves on the selected baseline."
+}

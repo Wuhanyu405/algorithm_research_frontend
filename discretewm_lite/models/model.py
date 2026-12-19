@@ -78,6 +78,7 @@ class DiscreteWMLite(nn.Module):
             token_vectors = self.quantizer.embedding(token_ids)
         elif token_vectors.shape != (*token_ids.shape, self.config.codebook_dim):
             raise ValueError("token_vectors has an incompatible shape")
+        token_vectors = token_vectors * self.config.decoder_token_scale
         prediction = self.decoder(token_vectors, masked_input)
         return torch.where(mask.unsqueeze(-1), prediction, log_magnitude)
 

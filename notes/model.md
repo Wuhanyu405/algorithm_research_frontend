@@ -270,6 +270,40 @@ python -m discretewm_lite.diagnose_token_gain `
   --audio-dir outputs/libritts_60min_manipulator_retention --device cpu
 ```
 
+### 0.12 Decoder Token 输入强度同步数对照
+
+基于第 0.11 节的替代 Token 保留诊断，本轮只改变 Decoder 的 Token 输入强度。`ModelConfig.decoder_token_scale` 默认值为 1.0，旧权重未保存该字段时仍按 1.0 加载；训练和推理都会在形状检查后、进入 Decoder 前使用同一系数，并将该系数写入新 checkpoint 的模型配置。配置校验要求该值为有限正数。
+
+对照配置为 `configs/stage1_libritts_60min_token_scale_control.yaml`（1×）与 `configs/stage1_libritts_60min_token_scale2.yaml`（2×）。两组均从随机初始化开始，在同一 60 分钟 manifest 上使用 seed 42、batch size 4、CVQ 和原有五类损失训练 1000 步，每 250 步在相同的 12 条 val 音频上验证；除 Token 强度及输出目录外，其余参数一致。2 步冒烟、checkpoint 重载和完整 21 项自动测试已在正式对照前通过。
+
+筛查阶段只比较 val 的 BER、修改位保留、完整正确样本数和 SNR，不使用独立 test。只有 2× 的 BER 与修改位保留均优于同步数 1×、完整正确样本不减少且 SNR 没有明显下降时，才扩展训练；否则停止该方向并保留原交付权重。该同步数对照不与原 best 2250 或第二阶段 best 5000 伪装成等预算比较。
+
+```powershell
+.\.venv\Scripts\python.exe -m discretewm_lite.train_stage1 `
+  --config configs/stage1_libritts_60min_token_scale_control.yaml --device cpu
+
+.\.venv\Scripts\python.exe -m discretewm_lite.train_stage1 `
+  --config configs/stage1_libritts_60min_token_scale2.yaml --device cpu
+```
+
+两组 1000 步训练均已完成，1× 用时 848 秒，2× 用时 323 秒。逐点验证结果如下；加粗值为各组最低验证总损失，对应后续固定水印评估所用权重。
+
+| 步数 | 1× 验证损失 | 1× 掩码恢复准确率 | 2× 验证损失 | 2× 掩码恢复准确率 |
+| ---: | ---: | ---: | ---: | ---: |
+| 250 | 1.541112 | 28.19% | 1.304258 | 38.75% |
+| 500 | 0.570381 | 86.71% | 1.425745 | 10.83% |
+| 750 | 0.612134 | 86.08% | **0.777157** | 44.93% |
+| 1000 | **0.508754** | 86.57% | 1.084632 | 16.39% |
+
+对两组最佳验证损失权重分别运行相同 val 固定位置、PCM16 写盘重读评估：
+
+| 同步数 1000 步实验 | 评估权重 | BER | 完整正确样本 | 修改位保留 | 重编码奇偶正确 | Restorer 与重编码一致 | SNR 平均 / 最低（dB） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Decoder Token 1× | best 1000 | 47.92%（50/96 正确） | 0/12 | 4/44（9.09%） | 54/96 | 80/96 | 32.7473 / 28.2876 |
+| Decoder Token 2× | best 750 | 53.12%（45/96 正确） | 0/12 | 6/45（13.33%） | 54/96 | 49/96 | 34.1336 / 30.2035 |
+
+2× 的修改位保留率提高 4.24 个百分点，平均 SNR 提高 1.3863 dB，但 BER 增加 5.21 个百分点，且 Restorer 与重编码奇偶一致数从 80/96 降至 49/96。预先记录的四项扩展条件中，BER 严格降低这一项未通过，因此**不扩展到 5000 步、不启动对应第二阶段、不运行独立 test，也不替换原交付权重**。完整记录见 `results/model/libritts_60min_token_scale_comparison/comparison.json` 及两组实验目录。
+
 ## 1. 当前交付边界
 
 | 分工项 | 当前产物 | 状态说明 |
@@ -284,7 +318,7 @@ python -m discretewm_lite.diagnose_token_gain `
 | A08 第一阶段训练 | `train_stage1.py` | 重建、多分辨率 STFT、VQ/CVQ、定位、恢复及真实日志；支持验证点断点续训 |
 | A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；支持验证点断点续训 |
 | A10 推理接口 | `api.py`、`infer.py` | 冻结的 `embed`/`extract` 签名，可独立 import 和跨进程运行 |
-| A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 20 项自动测试通过；支持确定性验证、train/val/test 分流评估及 PCM16 写盘重读 |
+| A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 21 项自动测试通过；支持确定性验证、train/val/test 分流评估及 PCM16 写盘重读 |
 | A12 报告算法材料 | 本文 | 方法、复现差异、失败边界可整理进报告 |
 | A13 PPT 理论与算法 | 暂不交付 | 本轮不将诊断 PPT 纳入仓库；完整课程 PPT 后续与 B 的内容整合 |
 
@@ -711,13 +745,13 @@ $env:DISCRETEWM_DEVICE = "cpu"
 python -m unittest discover -s discretewm_lite/tests -v
 ```
 
-当前 20 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、冻结 Encoder 时回环梯度仅到达 Decoder、奇偶分组回环公式与梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、续训模型/优化器/CVQ/随机状态恢复、验证中心裁剪一致性、固定验证掩码及训练随机状态隔离、固定选帧一致性、API 跨进程提取、异常处理。
+当前 21 项测试覆盖：STFT 往返、模型前向与反向、VQ straight-through 重建梯度、未掩码帧保留、Decoder Token 强度对掩码输出的影响及反向梯度、Manipulator 形状与奇偶约束、训练时仅替换掩码帧 Token 奇偶性、可微 Token 回环梯度、冻结 Encoder 时回环梯度仅到达 Decoder、奇偶分组回环公式与梯度、掩码恢复加权公式及默认兼容性和梯度、CVQ 更新公式、CVQ 训练/推理开关、CVQ 梯度与旧权重兼容性、续训模型/优化器/CVQ/随机状态恢复、验证中心裁剪一致性、固定验证掩码及训练随机状态隔离、固定选帧一致性、API 跨进程提取、异常处理。
 
 另已完成真实两阶段续训回归：各先训练 2 步，再从 `initial_step=2` 续到第 4 步。第一阶段与第二阶段的 best/last 均为第 4 步，训练状态中的最佳损失也正确保留；两次确定性验证指标一致，验证前后训练随机状态不变。`--split test` 已用单条临时分流样本完成 PCM16 写盘重读和提取链路检查；该检查只验证分流 wiring，不计作独立测试性能。记录见 `results/model/resume_regression/summary.json` 及两阶段 JSONL。
 
 `results/model/smoke/` 保存了 CPU 上两条合成正弦训练样本、一条验证样本，两阶段各 2 步的真实 JSONL 日志。摘要为：
 
-- 20 项自动测试通过。
+- 21 项自动测试通过。
 - 两阶段训练、验证、权重保存、断点续训和独立嵌入/提取均跑通。
 - 输入水印 `10110010`，未充分训练模型输出 `11111111`，BER=0.5。
 - 该结果仅说明工程链路可运行，**不是有效模型结果，更不能与论文表格比较**。
@@ -737,8 +771,8 @@ python -m unittest discover -s discretewm_lite/tests -v
 ## 12. 下一步最短路径
 
 1. 当前两阶段各 5000 步、独立 test 和实际 Manipulator 修改位诊断均已完成；诊断确认主要瓶颈是 Decoder 对替代 Token 的响应，而非零覆盖候选或 PCM16 量化。
-2. 后续若继续改进，需要重新设计第一阶段训练实验，使 Decoder 在 val 上能够对替代 Token 产生可重编码的响应；不再把全候选搜索或单纯延长第二阶段作为修补方案。
-3. 只有新实验在 val 上同时改善 BER、完整正确样本和修改位保留时，才更新选定权重并重新运行独立 test。
+2. Decoder Token 输入 2× 的同步数 1000 步对照已完成：保留率与 SNR 上升，但 BER 从 47.92% 增至 53.12%，未通过扩展条件，因此不延长该方向。后续仍需调整第一阶段中 Decoder 对替代 Token 的学习，而不是使用全候选搜索或单纯延长第二阶段。
+3. 只有后续新实验在 val 上同时改善 BER、完整正确样本和修改位保留时，才更新选定权重并重新运行独立 test；本轮没有再次读取 test 结果用于筛查。
 4. 若获得更充分的数据与计算资源，再扩展到 `data/libritts_full/` 和对应 full 配置；B 继续使用现有 `embed`/`extract` 签名，当前选定权重为 `checkpoints/libritts_60min_stage2/stage2.pt`。
 5. 汇报可使用两阶段训练曲线、数据划分表、第 6.1/7 节真实指标及第 0.11 节分环节诊断；test 结果不参与模型选择。
 
