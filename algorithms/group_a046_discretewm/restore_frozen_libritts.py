@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+from file_hash import file_digest
 from io import BytesIO
 import json
 import os
@@ -22,7 +23,7 @@ SOURCE = "https://www.openslr.org/resources/60/"
 
 def sha_file(path):
     with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        return file_digest(f, "sha256").hexdigest()
 
 
 def safe_relative(value):
@@ -85,7 +86,7 @@ def checked_archive(path, frozen):
         return {"kind": "frozen_prefix", "bytes": size, "sha256": actual}
     if size == provenance["source_archive_bytes"]:
         with path.open("rb") as f:
-            actual = hashlib.file_digest(f, "md5").hexdigest()
+            actual = file_digest(f, "md5").hexdigest()
         if actual != frozen["openslr_full_archive_md5"]:
             raise ValueError("官方完整归档 MD5 不匹配。")
         return {"kind": "full_archive", "bytes": size, "md5": actual}

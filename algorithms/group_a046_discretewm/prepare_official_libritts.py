@@ -7,7 +7,8 @@ from collections import Counter, defaultdict, deque
 from contextlib import closing
 import csv
 from dataclasses import dataclass
-from hashlib import file_digest, sha256
+from hashlib import sha256
+from file_hash import file_digest
 from io import BytesIO
 import json
 from pathlib import Path, PurePosixPath

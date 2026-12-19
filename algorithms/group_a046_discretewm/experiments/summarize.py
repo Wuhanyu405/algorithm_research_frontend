@@ -61,10 +61,20 @@ def describe(rows, bootstrap):
     total_seconds = sum(values(marked, "duration_s"))
     decoded = values(marked, "candidate_ber")
     rates = {key: mean(values(rows, key)) for key in REPORT_METRICS}
+    clean = [r for r in marked if r["condition"] == "clean"]
+    clean_failures = sum(r["complete_recovery"] != "1" for r in clean)
+    embedded = sum(r["embedded"] == "1" for r in marked)
+    defined_bits = sum(len(r.get("decoded_bits", "").replace("?", "")) for r in marked)
+    requested_bits = sum(int(r["bits"]) for r in marked)
     rollup = {
         "attempts": len(rows), "utterances": len({row["sample"] for row in rows}),
         "speakers": len({(r["official_subset"], r["speaker_id"]) for r in rows}),
-        "embedded_count": sum(r["embedded"] == "1" for r in marked),
+        "embedded_count": embedded,
+        "wav_embed_success_rate_all": embedded / len(marked) if marked else None,
+        "clean_roundtrip_attempts": len(clean),
+        "clean_roundtrip_failures": clean_failures if clean else None,
+        "clean_roundtrip_failure_rate": clean_failures / len(clean) if clean else None,
+        "defined_bit_coverage_all": defined_bits / requested_bits if requested_bits else None,
         "complete_count": complete if marked else None,
         "complete_recovery_rate_all": complete / len(marked) if marked else None,
         "candidate_ber_measured": len(decoded),
@@ -86,6 +96,13 @@ def describe(rows, bootstrap):
         "embedded_bps_pooled": sum(int(r["bits"]) for r in marked if r["embedded"] == "1") / total_seconds if total_seconds else None,
         "recovered_bps_pooled": sum(int(r["bits"]) for r in marked if r["complete_recovery"] == "1") / total_seconds if total_seconds else None,
         "pesq_measured": len(values(rows, "pesq_wb")),
+        "snr_measured": len(values(rows, "snr_db")),
+        "embed_ms_measured": len(values(rows, "embed_ms")),
+        "extract_ms_measured": len(values(rows, "extract_ms")),
+        "embed_ms_p50": statistics.median(delays) if (delays := values(rows, "embed_ms")) else None,
+        "embed_ms_p95": float(np.quantile(delays, .95)) if delays else None,
+        "extract_ms_p50": statistics.median(delays) if (delays := values(rows, "extract_ms")) else None,
+        "extract_ms_p95": float(np.quantile(delays, .95)) if delays else None,
         "all_statuses": json.dumps(statuses, sort_keys=True),
         **rates,
     }
@@ -177,9 +194,14 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     rows = load(args.results)
-    write_group(args.out / "by_condition.csv", rows, GROUP, bootstrap=True)
-    write_group(args.out / "by_speaker.csv", rows, (*GROUP, "speaker_id"))
-    write_group(args.out / "by_trial.csv", rows, (*GROUP, "payload_kind", "trial"))
+    dimensions = tuple(key for key in ("position_mode", "checkpoint_role") if any(key in row for row in rows))
+    for row in rows:
+        for key in dimensions:
+            row.setdefault(key, "")
+    group = (*GROUP, *dimensions)
+    write_group(args.out / "by_condition.csv", rows, group, bootstrap=True)
+    write_group(args.out / "by_speaker.csv", rows, (*group, "speaker_id"))
+    write_group(args.out / "by_trial.csv", rows, (*group, "payload_kind", "trial"))
     paper_average(args.out / "paper_mean.csv", rows)
     capacity_envelope(args.out / "capacity_envelope.csv", rows)
     print(f"Summarized {len(rows)} real trial records into {args.out}")

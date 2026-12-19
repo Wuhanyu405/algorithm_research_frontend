@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from flask import abort, jsonify, send_from_directory
 from waitress import serve
 
-from service import UPLOAD_LIMIT, create_app
+from service import TRANSPORT_LIMIT, create_app
 
 
 def normalize_allowed(values):
@@ -64,7 +64,7 @@ def main():
     a=p.parse_args()
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
     app=create_release_app(a.frontend,os.getenv("A046_ALLOWED_ORIGINS","").split(","))
-    serve(app,host=a.host,port=a.port,threads=4,max_request_body_size=UPLOAD_LIMIT+65536,
+    serve(app,host=a.host,port=a.port,threads=4,max_request_body_size=TRANSPORT_LIMIT,
           connection_limit=64,channel_timeout=30,cleanup_interval=10)
 
 if __name__=="__main__":

@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import csv
-from hashlib import file_digest
+from file_hash import file_digest
 import json
 from pathlib import Path
 from random import Random

@@ -5,9 +5,9 @@
   "english": "Speech Watermarking with Discrete Quantization",
   "category": "内容水印",
   "summary": "真实语音嵌入、提取、失真实验，以及可选同步恢复研究。",
-  "description": "A046 研究 AAAI 2025 DiscreteWM。默认 DCT-QIM 是成员 B 的稳定 CPU 基线，支持 8/32 位。可选同步研究模式适用于该基线的 8 秒以内含水印片段。成员 A 的 DiscreteWM Lite 是另一模型，正式权重未提供时明确报不可用。成员 B 独立的 TinySpectralVQ 学习研究通过离线工具复测，不属于在线基线。输入为 24 kHz、单声道、PCM16 WAV。",
+  "description": "A046 研究 AAAI 2025 DiscreteWM。默认 DCT-QIM 是成员 B 的稳定 CPU 基线，支持 8/32 位。可选同步研究模式适用于该基线的 8 秒以内含水印片段。成员 A 的 DiscreteWM Lite 是另一模型，正式权重未提供时明确报不可用。成员 B 独立的 TinySpectralVQ 学习研究通过离线工具复测，不属于在线基线。输入为 24 kHz、单声道、PCM16 WAV。 成员 A Stage1 两步权重只能在本地显式工程联调模式使用；结果含真实预测和 BER，正式训练模型仍需 Stage2 权重。",
   "team": "A046",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "runtime": "Python · CPU",
   "inputs": [
     {
@@ -38,9 +38,31 @@
         {
           "value": "discretewm_lite",
           "label": "成员 A DiscreteWM Lite（需正式模型权重）"
+        },
+        {
+          "value": "discretewm_lite_smoke",
+          "label": "成员 A Stage1 工程联调（需单独配置）"
         }
       ],
-      "help": "B 的 TinySpectralVQ 为离线研究；成员 A 无正式权重时会报错，绝不静默切换。"
+      "help": "稳定基线默认；成员 A 正式模型需要经核验的 Stage2 训练权重，Stage1 工程联调单独标记，可能不恢复完整水印。"
+    },
+    {
+      "name": "position_mode",
+      "label": "位置模式（成员 A）",
+      "type": "select",
+      "default": "fixed",
+      "required": true,
+      "options": [
+        {
+          "value": "fixed",
+          "label": "固定位置（默认）"
+        },
+        {
+          "value": "localized",
+          "label": "盲位置（成员 A）"
+        }
+      ],
+      "help": "DCT-QIM 基线固定位置；盲位置仅适用于成员 A。"
     },
     {
       "name": "operation",

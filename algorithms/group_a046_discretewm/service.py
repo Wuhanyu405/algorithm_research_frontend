@@ -18,6 +18,8 @@ from flask import Flask, jsonify, request, send_file
 from werkzeug.exceptions import BadRequest, HTTPException, RequestEntityTooLarge
 
 from experiments.http_analysis import analyze
+from experiments.backends import Lite
+from experiments.run import decode_metrics, file_digest_open
 from watermark import ModelCheckpointError, ModelContractError, WatermarkPipeline
 from watermark.baseline import SAMPLE_RATE, _read_wav
 from stage4.sync_qim import search, select, dense_fallback
@@ -39,6 +41,7 @@ def sync_report(source, width, strength, mode):
 
 METHOD_ID = "group_a046_discretewm"
 UPLOAD_LIMIT = 5 * 1024 * 1024
+TRANSPORT_LIMIT = UPLOAD_LIMIT + 1024 * 1024 + 65536
 RESULT_LIMIT = 48 * 1024 * 1024
 RESULT_TTL = 20 * 60
 LOCAL_ORIGINS = (
@@ -47,6 +50,46 @@ LOCAL_ORIGINS = (
     "http://127.0.0.1:4173",
     "http://localhost:4173",
 )
+
+
+def configured_model(role, mode):
+    prefix = "A046_SMOKE_CHECKPOINT" if role == "smoke" else "A046_CHECKPOINT"
+    checkpoint = os.environ.get(prefix + "_PATH")
+    expected = os.environ.get(prefix + "_SHA256", "")
+    if not checkpoint or not Path(checkpoint).is_file():
+        raise ModelCheckpointError("成员 A 权重尚未配置。")
+    if not expected or file_digest_open(Path(checkpoint)) != expected.lower():
+        raise ModelCheckpointError("成员 A 权重 SHA256 尚未核验或不匹配。")
+    if role == "formal" and not os.environ.get("A046_MODEL_REVISION"):
+        raise ModelCheckpointError("正式模型须提供已审查的源码提交。")
+    try:
+        model = Lite(checkpoint, mode)
+        metadata = model.checkpoint_metadata(role)
+    except (ValueError, RuntimeError) as exc:
+        raise ModelCheckpointError(f"成员 A 权重未通过 {role} 预检。") from exc
+    return model, metadata, expected.lower()
+
+
+def smoke_report(model, source, destination, operation, params):
+    samples = _read_wav(source)
+    if len(samples) > 8 * SAMPLE_RATE:
+        raise ValueError("成员 A 工程联调仅支持最长 8 秒音频。")
+    seed = params.get("seed", 42)
+    if type(seed) is not int:
+        raise ValueError("seed 须为整数。")
+    if operation == "embed_extract":
+        bits = params.get("watermark", "10100101")
+        if not isinstance(bits, str) or len(bits) not in (8, 32) or set(bits) - {"0", "1"}:
+            raise ValueError("工程联调水印须为 8 或 32 位二进制字符串。")
+        metadata = model.embed(source, destination, bits, seed, len(samples))
+        result = model.extract(destination, len(bits), seed)
+        metrics = decode_metrics(result, bits, len(bits), False, False)
+        message = "成员 A 工程联调：已生成 WAV；" + ("实际预测与输入一致。" if metrics["complete_recovery"] else "实际预测与输入不一致，请查阅 BER 报告。")
+        return {**metadata, **result, **metrics, "expected_bits": bits, "pcm16_verified": True}, message
+    width = str(params.get("bit_length", "8"))
+    if width not in ("8", "32"):
+        raise ValueError("工程联调提取仅支持 8 或 32 位。")
+    return model.extract(source, int(width), seed), "成员 A 工程联调：已返回实际预测位串，无正式恢复保证。"
 
 
 class ResultStore:
@@ -161,18 +204,18 @@ def create_app(allowed_origins=None):
             backend = params.get("backend", "baseline")
             if operation in ("robustness", "sync_extract") and backend != "baseline":
                 return jsonify(error="失真分析和同步搜索只适用于 DCT-QIM 基线。"), 400
-            if backend == "discretewm_lite":
-                checkpoint = os.environ.get("A046_CHECKPOINT_PATH")
-                if not checkpoint or not Path(checkpoint).is_file():
-                    raise ModelCheckpointError("成员 A 正式训练权重尚未配置。")
+            role = None
+            model = None
+            mode = params.get("position_mode", "fixed")
+            if backend in ("discretewm_lite", "discretewm_lite_smoke"):
+                role = "smoke" if backend == "discretewm_lite_smoke" else "formal"
+                model, checkpoint_metadata, checkpoint_sha256 = configured_model(role, mode)
             options = {
                 "seed": params.get("seed", 42),
-                "position_mode": params.get("position_mode", "fixed"),
-                "checkpoint_path": (
-                    os.environ.get("A046_CHECKPOINT_PATH") if backend == "discretewm_lite" else None
-                ),
+                "position_mode": mode,
+                "checkpoint_path": model.checkpoint if model else None,
             }
-            pipeline = WatermarkPipeline(backend, strength=None if backend == "discretewm_lite" else params.get("strength"))
+            pipeline = None if role == "smoke" else WatermarkPipeline(backend, strength=None if role else params.get("strength"))
             source_bytes = upload.stream.read(UPLOAD_LIMIT + 1)
             if len(source_bytes) > UPLOAD_LIMIT:
                 return jsonify(error="音频文件不能超过 5 MiB。"), 413
@@ -180,7 +223,12 @@ def create_app(allowed_origins=None):
             with tempfile.TemporaryDirectory(prefix="a046-watermark-") as workdir:
                 source = Path(workdir) / "source.wav"
                 source.write_bytes(source_bytes)
-                if operation in ("embed_extract", "robustness"):
+                if role == "smoke":
+                    destination = Path(workdir) / "watermarked.wav"
+                    report, message = smoke_report(model, source, destination, operation, params)
+                    if operation == "embed_extract":
+                        files["watermarked.wav"] = destination.read_bytes()
+                elif operation in ("embed_extract", "robustness"):
                     destination = Path(workdir) / "watermarked.wav"
                     report = pipeline.embed(source, destination, params.get("watermark", "10100101"), **options)
                     files["watermarked.wav"] = destination.read_bytes()
@@ -211,6 +259,9 @@ def create_app(allowed_origins=None):
                     else:
                         message = "未提取到通过校验的水印。"
             report.pop("output_path", None)
+            if role:
+                report.update(checkpoint_role=role, checkpoint_metadata=checkpoint_metadata,
+                              checkpoint_sha256=checkpoint_sha256)
             report["operation"] = operation
             files["report.json"] = (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode()
             token = store.put(files)
@@ -255,7 +306,7 @@ def main():
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     print(f"A046 HTTP: http://{args.host}:{args.port}", flush=True)
-    serve(create_app(), host=args.host, port=args.port, threads=4, max_request_body_size=UPLOAD_LIMIT + 65536)
+    serve(create_app(), host=args.host, port=args.port, threads=4, max_request_body_size=TRANSPORT_LIMIT)
 
 
 if __name__ == "__main__":

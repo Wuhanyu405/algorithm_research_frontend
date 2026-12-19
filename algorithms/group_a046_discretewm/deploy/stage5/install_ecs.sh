@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run on the authorized Ubuntu ECS after SSH host verification. Requires root/sudo.
 set -eu
+umask 022
 test "$(id -u)" -eq 0 || { echo 'Run this script with sudo.' >&2; exit 1; }
 test "$#" -eq 3 || { echo 'Usage: install_stage5_ecs.sh RELEASE_TAR SHA256 RELEASE_ID' >&2; exit 2; }
 archive=$(realpath "$1")
@@ -29,13 +30,13 @@ python3 -m venv "$release/.venv"
 "$release/.venv/bin/python" -m pip check
 chown -R root:root "$release"
 cd "$release/algorithms/group_a046_discretewm"
-sudo -u a046 "$release/.venv/bin/python" -m deploy.stage4.preflight --frontend "$release/dist"
+runuser -u a046 -- "$release/.venv/bin/python" -m deploy.stage4.preflight --frontend "$release/dist"
 # Unit and application are immutable to the service user. No external bind or firewall changes.
 unit=/etc/systemd/system/a046-watermark.service
 if [ -e "$unit" ]; then cp -p "$unit" "$release/previous-systemd.service"; fi
 cat > "$unit" <<EOF
 [Unit]
-Description=A046 Stage 5 internal speech watermark demo
+Description=A046 internal speech watermark demo
 After=network.target
 [Service]
 Type=simple
@@ -61,7 +62,7 @@ for i in $(seq 1 30); do
     sleep 1
 done
 curl --fail --silent http://127.0.0.1:8000/healthz
-sudo -u a046 "$release/.venv/bin/python" -m deploy.stage4.verify_http --base http://127.0.0.1:8000 --wav "$release/public/samples/group_a046_discretewm/input.wav"
+runuser -u a046 -- "$release/.venv/bin/python" -m deploy.stage4.verify_http --base http://127.0.0.1:8000 --wav "$release/public/samples/group_a046_discretewm/input.wav"
 systemctl is-enabled a046-watermark.service
 systemctl is-active a046-watermark.service
 ss -ltnp

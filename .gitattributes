@@ -1,0 +1,2 @@
+# Linux scripts must remain executable by sh/bash on every checkout.
+*.sh text eol=lf

@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 import csv
-from hashlib import blake2b, file_digest
+from hashlib import blake2b
+from file_hash import file_digest
 import importlib.metadata as metadata
 import json
+import os
 from pathlib import Path
 import platform
 import random
@@ -37,6 +39,7 @@ FIELDS = (
     "raw_carrier_slots", "redundant_carrier_slots", "full_packet_repeats_theoretical", "used_carriers",
     "snr_db", "pesq_wb", "pesq_status", "pesq_error", "embed_ms", "attack_ms", "extract_ms", "embed_rtf", "extract_rtf",
     "rms_dbfs", "centroid_hz", "band_450_2850_fraction",
+    "position_mode", "checkpoint_role", "prediction_confidence",
 )
 
 
@@ -133,6 +136,7 @@ def decode_metrics(result, expected, length, is_control, detector):
         "marker_match": result.get("marker_match"), "observed_slots": result.get("observed_slots"),
         "packet_slots": result.get("packet_slots"), "minimum_vote": result.get("minimum_vote_agreement"),
         "minimum_votes_per_slot": result.get("minimum_votes_per_slot"), "status": "ok",
+        "prediction_confidence": result.get("confidence"),
     }
     if is_control:
         if detector and packet is not None:
@@ -161,6 +165,7 @@ def evaluate_trial(shared, conditions, backend, source, original, message, work,
     if embed_error is None and any(condition != attacks.CONTROL for condition in conditions):
         tick = time.perf_counter()
         try:
+            marked.unlink(missing_ok=True)
             embed_report = backend.embed(source, marked, message, shared["selection_seed"], len(original))
             saved = _read_wav(marked)
             if len(saved) != len(original):
@@ -169,6 +174,8 @@ def evaluate_trial(shared, conditions, backend, source, original, message, work,
             embed_error = faults(exc, "embed")
         embed_ms = (time.perf_counter() - tick) * 1000
     actual_duration = shared.get("duration_s")
+    if embed_error is not None:
+        embed_report = {}
     for name in conditions:
         is_control = name == attacks.CONTROL
         attack = attacks.plan(name, stable_seed(shared["crop_seed"], "attack", shared["trial"], name))
@@ -192,6 +199,8 @@ def evaluate_trial(shared, conditions, backend, source, original, message, work,
                 row.update(pesq_status=state, pesq_wb=score, pesq_error=reason)
             else:
                 row["pesq_status"] = "not_run"
+        if not is_control:
+            row.update(embedded=int(embed_error is None), complete_recovery=0, loss_missing_as_error=1)
         problem = blocked if is_control else embed_error
         if problem:
             yield {**row, **problem}
@@ -215,8 +224,12 @@ def evaluate_trial(shared, conditions, backend, source, original, message, work,
             row.update(extract_ms=extract_ms, extract_rtf=extract_ms / (1000 * actual_duration))
             row.update(decode_metrics(decoded, message, len(message), is_control, backend.detection))
         except (OSError, ValueError, RuntimeError, ImportError, NotImplementedError) as exc:
-            capacity = backend.capacity(len(message), len(samples))
-            classification = "capacity_short" if capacity and capacity["raw_carrier_slots"] < capacity["packet_bits"] else "error"
+            extract_ms = (time.perf_counter() - tick) * 1000
+            row.update(extract_ms=extract_ms, extract_rtf=extract_ms / (1000 * actual_duration))
+            capacity = backend.capacity(len(message), actual["after_samples"])
+            classification = "capacity_short" if (
+                "raw_carrier_slots" in capacity and capacity["raw_carrier_slots"] < capacity["packet_bits"]
+            ) else "error"
             yield {**row, **faults(exc, "extract", classification)}
             continue
         if not is_control and row["complete_recovery"]:
@@ -257,7 +270,9 @@ def write_rows(config, clips, backends, output):
                     for length in config["payload_bits"]:
                         shared = dict(clip, **features, protocol=config["name"], backend=config["backend"],
                                       strength=strength, length_request_s=seconds, crop_seed=crop_seed,
-                                      crop_start_sample=offset, bits=length)
+                                      crop_start_sample=offset, bits=length,
+                                      position_mode=config.get("position_mode", "fixed") if config["backend"] == "discretewm_lite" else None,
+                                      checkpoint_role=config.get("checkpoint_role"))
                         if segment is not None:
                             shared.update(duration_s=len(segment) / SAMPLE_RATE, input_samples=len(segment))
                             shared.update(backend.capacity(length, len(segment)))
@@ -288,6 +303,11 @@ def validate_config(config):
         raise ValueError("Experiment durations must be 0 to 90 seconds or full.")
 
 
+def file_digest_open(path):
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
 def version_metadata():
     packages = {}
     for name in ("numpy", "scipy", "pesq", "torch", "wavmark", "Flask", "waitress"):
@@ -307,6 +327,12 @@ def main():
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--manifest", action="append", type=Path)
     parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--checkpoint-role", choices=("formal", "smoke"))
+    parser.add_argument("--checkpoint-sha256")
+    parser.add_argument("--model-revision")
+    parser.add_argument("--position-mode", choices=("fixed", "localized"))
+    parser.add_argument("--payload-bits", type=int, action="append")
+    parser.add_argument("--condition", choices=attacks.ATTACKS, action="append")
     parser.add_argument("--backend", choices=("baseline", "qim_extended", "discretewm_lite", "wavmark"))
     parser.add_argument("--per-speaker", type=int)
     parser.add_argument("--out", required=True, type=Path)
@@ -314,6 +340,13 @@ def main():
     config = json.loads(args.config.read_text(encoding="utf-8"))
     if args.backend is not None:
         config["backend"] = args.backend
+    if args.position_mode is not None:
+        config["position_mode"] = args.position_mode
+    config["checkpoint_role"] = args.checkpoint_role
+    if args.payload_bits:
+        config["payload_bits"] = args.payload_bits
+    if args.condition:
+        config["attacks"] = args.condition
     if args.per_speaker is not None:
         if args.per_speaker < 1:
             parser.error("--per-speaker must be positive.")
@@ -321,17 +354,27 @@ def main():
     validate_config(config)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     manifests = args.manifest or [Path(path) for path in config["manifests"]]
-    meta = {"config": config, "input_manifests": [str(path) for path in manifests], "versions": version_metadata()}
+    meta = {"config": config, "input_manifests": [str(path) for path in manifests], "versions": version_metadata(),
+            "model_revision": args.model_revision, "device_request": os.environ.get("DISCRETEWM_DEVICE", "auto")}
     audit_path = args.out.with_suffix(".run.json")
     tick = time.perf_counter()
     try:
+        is_lite = config["backend"] == "discretewm_lite"
+        if is_lite and config.get("require_checkpoint_role") and not args.checkpoint_role:
+            raise ValueError("Supply --checkpoint-role formal or smoke for the Member A run.")
+        if is_lite and args.checkpoint_role == "formal" and not (args.checkpoint_sha256 and args.model_revision):
+            raise ValueError("Formal Member A evaluation needs the agreed checkpoint SHA256 and source revision.")
+        if args.checkpoint is not None:
+            meta["checkpoint_sha256"] = file_digest_open(args.checkpoint)
+            if args.checkpoint_sha256 and meta["checkpoint_sha256"] != args.checkpoint_sha256.lower():
+                raise ValueError("Checkpoint SHA256 mismatch.")
         strengths = config["strengths"] if config["backend"] in ("baseline", "qim_extended") else [None]
         backends = {strength: create_backend(config["backend"], strength, args.checkpoint,
                                             config.get("position_mode", "fixed")) for strength in strengths}
-        if args.checkpoint is not None:
-            with args.checkpoint.open("rb") as stream:
-                meta["checkpoint_sha256"] = file_digest(stream, "sha256").hexdigest()
+        if is_lite and args.checkpoint_role:
+            meta["checkpoint_metadata"] = backends[None].checkpoint_metadata(args.checkpoint_role)
         clips = load_clips(manifests, config.get("subsets", ()), config.get("split"), config.get("per_speaker"))
+        meta["input_manifest_sha256"] = {str(path): file_digest_open(path) for path in manifests}
         report = write_rows(config, clips, backends, args.out)
         meta.update(report, status="complete")
     except (ImportError, OSError, RuntimeError, ValueError, NotImplementedError) as exc:

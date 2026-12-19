@@ -96,20 +96,47 @@ class Lite:
     def capacity(length, sample_count):
         return {}
 
+    def checkpoint_metadata(self, role):
+        from discretewm_lite.checkpoint import load_checkpoint
+
+        model, metadata = load_checkpoint(self.checkpoint, "cpu")
+        if model.config.sample_rate != SAMPLE_RATE:
+            raise ValueError("Member A checkpoint must use 24 kHz audio.")
+        if role == "formal" and (
+            metadata.get("format_version") != 1 or metadata.get("stage") != 2
+            or metadata.get("manipulator_trained") is not True
+            or type(metadata.get("step")) is not int or metadata["step"] <= 0
+        ):
+            raise ValueError("Formal evaluation needs a trained Stage 2 checkpoint with format_version=1.")
+        return {key: metadata.get(key) for key in ("format_version", "stage", "step", "manipulator_trained")}
+
     def options(self, seed):
         return {"seed": seed, "position_mode": self.mode, "checkpoint_path": self.checkpoint}
 
     def embed(self, source, target, message, seed, sample_count):
         # The evaluation retains honest imperfect outputs, including a failed clean
         # recovery. Deployment still uses the stage2 exact-verification pipeline.
-        result = self.api.embed(str(source), str(target), message, **self.options(seed))
+        try:
+            result = self.api.embed(str(source), str(target), message, **self.options(seed))
+        except ValueError as exc:
+            if str(exc).startswith("Insufficient capacity:"):
+                raise TrialUnavailable("capacity_short", str(exc)) from exc
+            raise
         _check_model_embed(result, target, len(message), self.mode)
         if len(_read_wav(target)) != sample_count:
             raise ValueError("Member A changed the sample count.")
         return result
 
     def extract(self, source, length, seed):
-        return _model_decode(self.api, source, length, self.options(seed))
+        try:
+            result = _model_decode(self.api, source, length, self.options(seed))
+        except ValueError as exc:
+            if str(exc).startswith(("Insufficient capacity:", "Insufficient frames for requested bit_length")):
+                raise TrialUnavailable("capacity_short", str(exc)) from exc
+            raise
+        bits = result["watermark"]
+        result["candidate_bits"] = bits if "?" not in bits else None
+        return result
 
 
 class WavMark:
