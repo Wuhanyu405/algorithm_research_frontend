@@ -14,6 +14,19 @@
 | 准备本组成果说明与附加文档入口 | [小组 README 模板](docs/小组README模板.md) |
 | 检查方法是否已具备使用条件 | [接入自查清单](docs/接入自查清单.md) |
 
+## 模型权重与实验材料（成员 A）
+
+DiscreteWM 两阶段训练权重、配置、日志、训练曲线和评估结果已上传至百度网盘：
+
+- 下载链接：[A046_MemberA_Handoff_20261219.zip](https://pan.baidu.com/s/1M1f7nf3b8FvM3jHlI712Mg?pwd=aab5)
+- 提取码：`aab5`
+- 有效期：永久有效
+- 文件大小：12,303,194 字节（网盘显示 11.7M）
+- ZIP SHA-256：`4a62a295951254c5547a78055bd5781d469a898967c2e97a4cd2ea96c2feef88`
+- 对应代码：分支 `feature/discretewm-model-A`，提交 `3acd446`
+
+压缩包不包含完整源码，源码请使用上述分支。下载后将压缩包解压到仓库根目录并保持相对路径；默认推理权重为 `checkpoints/libritts_60min_stage2/stage2.pt`。
+
 ## 本地运行
 
 准备 Node.js 22 或更新的 LTS 版本和 Git：
