@@ -1,4 +1,6 @@
-# A046 成员 B 第二阶段进度
+# A046 吴涵语 第二阶段进度
+
+> **历史记录（第二阶段）**：下文数据、环境和未完成事项均对应当时的实验版本。最终状态、正式权重和现行运行方式见 [根 README](../README.md)、[最终复现指南](FINAL_REPRODUCTION.md) 和[最终评估](research/stage7/STAGE7_FORMAL_EVALUATION_REPORT.md)。历史 A/B 标识分别指唐丹霖、吴涵语。
 
 完成日期 2026 年 12 月 17 日
 
@@ -10,7 +12,7 @@
 
 每段使用 8 位和 32 位各一组固定载荷，分别运行未加失真、7 种失真和无水印对照。DCT-QIM 是无需训练的基线，表里的全部录音列用于描述这 60 段上的表现，独立 test 列作为组内正式对照入口。对照行统计包校验误接收次数，其他行统计通过包校验且与期望位串完全一致的次数。BER 按原始候选位串计算以便与阶段一同口径比较，CSV 同时保留带 `?` 的正式接口位串。
 
-[数据清单](../data/libritts/manifest.csv) · [下载记录](../data/libritts/dataset.json) · [来源及许可](../data/libritts/ATTRIBUTION.md)
+数据清单（历史归档路径 `../data/libritts/manifest.csv`，未随Git分发；按对应阶段原始归档或复现指南恢复） · 下载记录（历史归档路径 `../data/libritts/dataset.json`，未随Git分发；按对应阶段原始归档或复现指南恢复） · 来源及许可（历史归档路径 `../data/libritts/ATTRIBUTION.md`，未随Git分发；按对应阶段原始归档或复现指南恢复）
 
 ## 实测结果
 
@@ -30,18 +32,18 @@
 
 本轮记录了 177 次载荷未恢复，分别为裁剪 120 次、20 dB 白噪声 55 次、6 dB 衰减和 64 kbps MP3 各 1 次。实测运行异常为 0。另用缺失文件、无载体音频和 FFmpeg 失败替身验证了批量继续运行、错误分阶段记录和后续正常输入恢复。无水印对照是包校验的观察记录，适用范围为本次 120 个载荷长度试验。
 
-[逐条实测](stage2/libritts_metrics.csv) · [失败明细](stage2/libritts_failures.csv) · [终端汇总](stage2/evaluation.log) · [实际 WAV 对比图](stage2/comparison.png) · [逐比特对照](stage2/comparison.bits.csv)
+[逐条实测](stage2/libritts_metrics.csv) · [失败明细](stage2/libritts_failures.csv) · 终端汇总（历史归档路径 `stage2/evaluation.log`，未随Git分发；按对应阶段原始归档或复现指南恢复） · [实际 WAV 对比图](stage2/comparison.png) · [逐比特对照](stage2/comparison.bits.csv)
 
 ## 接口和工程验证
 
-- 对照随附交接 Word 第 02、03 节与用户给出的 v1.1 接口要求。Word 正文页眉标 v1.0，签名、固定返回字段和固定、定位两种模式约定相符。成员 B 的 `fixed` 延续原 DCT-QIM 确定性重复位置，种子参与范围在接口中明确披露。基线的 `localized` 请求会抛出 `NotImplementedError`。独立水印存在性检测字段为空。
+- 接口采用 v1.1 协议，签名、返回字段和固定/定位模式约定相符。吴涵语 的 `fixed` 延续原 DCT-QIM 确定性重复位置，种子参与范围在接口中明确披露。基线的 `localized` 请求会抛出 `NotImplementedError`。独立水印存在性检测字段为空。
 - 统一接口之外继续保留基线 CRC、标记、候选比特与投票诊断。提取允许返回带问号的位串，使用 `valid` 和 `verified_watermark` 判断基线载荷恢复。
 - 第一阶段的三段语音、0.28 步长、246 条记录复跑。对照原 CSV，条件、载荷、候选位、包校验、恢复状态、BER 和波形 SNR 一致。运行时间单独测量。
 - Python 测试覆盖统一签名与异常、8 位和 32 位跨进程提取、输出父目录、损坏 WAV 与旧文件保护、HTTP 下载、分段获取、说话人隔离、失败续跑、PESQ、图表和模型替身。课程前端的 6 项契约测试及 Vite 生产构建通过。Chromium 走通实际上传、播放元数据、下载 WAV 与 JSON、再次上传并提取。
 - 本轮运行环境为 Linux x86-64、Python 3.12.16、NumPy 2.3.5、SciPy 1.17.0、Flask 3.1.3、Waitress 3.0.2、FFmpeg 7.1.6、pesq 0.0.4 和 Matplotlib 3.10.8。
 
-[统一接口说明](stage2/interface.md) · [基线回归明细](stage2/regression_stage1_028.csv) · [Python 测试记录](stage2/python-tests.log)
+[统一接口说明](stage2/interface.md) · [基线回归明细](stage2/regression_stage1_028.csv) · Python 测试记录（历史归档路径 `stage2/python-tests.log`，未随Git分发；按对应阶段原始归档或复现指南恢复）
 
-## 待完成事项
+## 本阶段边界（历史）
 
-成员 A 的模块和权重尚未交付。本阶段完成按协议的模块导入、参数传递、异常路径及替身测试，真实神经网络推理与模型指标待联调。课程 Fork、真实 HTTPS 部署及正式 PR 待组内资源确认。基线裁剪同步和独立存在性检测属于本阶段之外的功能。
+唐丹霖 的模块和权重尚未交付。本阶段完成按协议的模块导入、参数传递、异常路径及替身测试，真实神经网络推理与模型指标待联调。课程 Fork 和云端部署在本阶段尚未完成，最终状态见根 README。基线裁剪同步和独立存在性检测属于本阶段之外的功能。

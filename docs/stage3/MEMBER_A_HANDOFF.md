@@ -1,4 +1,6 @@
-# 成员 A 数据与评估交接
+# 唐丹霖 数据与评估交接
+
+> **历史记录（第三阶段数据）**：下文数据、环境和未完成事项均对应当时的实验版本。最终状态、正式权重和现行运行方式见 [根 README](../../README.md)、[最终复现指南](../FINAL_REPRODUCTION.md) 和[最终评估](../research/stage7/STAGE7_FORMAL_EVALUATION_REPORT.md)。历史 A/B 标识分别指唐丹霖、吴涵语。
 
 正式接口仍为 `discretewm_lite.api`。统一签名包含 `seed=42`、`position_mode="fixed"`、`checkpoint_path=None`。输入输出统一 24 kHz 单声道 PCM16，输出保持采样数。提取重新读实际 WAV，位串长度固定，未知位写 `?`，预测置信度可为空。
 

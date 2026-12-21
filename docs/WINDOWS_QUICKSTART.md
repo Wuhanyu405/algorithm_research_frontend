@@ -2,7 +2,7 @@
 
 ## 1. 找到项目
 
-在资源管理器打开 `本组 Fork 的本地克隆目录`。这是正式代码目录；上一级的 archives 是原始包，staging-stage3 是暂存副本，不用于启动。不要在 Anaconda base 安装项目依赖。
+在资源管理器打开 `本组 Fork 的本地克隆目录`。这是正式代码目录；不要在 Anaconda base 安装项目依赖。
 
 ## 2. 检查服务是否已经运行
 
@@ -20,24 +20,22 @@
 
 ## 5. 测试
 
-在普通 CMD 中运行 run_tests.bat。应看到 Python 32 项（当前可选 PESQ 跳过 1 项）、前端 6 项和 Vite 构建成功。测试结果以实际输出为准。关闭服务可在对应终端按 Ctrl+C。
+在普通 CMD 中运行 run_tests.bat。应看到 Python 48 项（当前可选 PESQ 跳过 1 项）、前端 6 项和 Vite 构建成功。测试结果以实际输出为准。关闭服务可在对应终端按 Ctrl+C。
 
 ## 6. PyCharm
 
 打开 repository 文件夹。进入 Settings → Project → Python Interpreter → Add Interpreter → Existing，选择 `<项目虚拟环境>\Scripts\python.exe`。不要选择 base，不要另建项目内环境。运行 service.py 时工作目录选择 `repository\algorithms\group_a046_discretewm`，也可以直接用已验证的 bat 启动。
 
-IDE 的解释器选择需在界面确认；终端已验证该环境独立、基础依赖可导入。PyCharm 测试运行器的实测记录在仓库外 pycharm-interpreter-check.log。
+IDE 请选择已安装基础依赖的独立解释器。
 
 ## 7. 常见问题
 
 - 网页提示接口不可用：先检查 healthz 和后端终端。
-- 模型不可用：成员 A 模型尚未交付，不能用基线冒充成功。
-- 容量不足：改用更长、清晰的语音或 8 位载荷；不通过调换测试预期解决。
+- 模型不可用：正式Stage2已交付。缺少权重配置或神经依赖时，按[最终复现指南](FINAL_REPRODUCTION.md)设置；传统基线独立运行。
+- 容量不足：改用更长、清晰的语音或 8 位载荷。
 - PESQ 未安装：不影响基础演示；当前 Windows Python 3.13 无匹配 wheel。
 - 重新安装依赖时使用 requirements-windows-lock.txt 复现本机版本；前端运行 `corepack pnpm@10.12.4 install --frozen-lockfile`，不运行 npm install。
 
-本次仅保存本地 Git 提交。不要自行 push、向老师发 PR 或修改成员 A 分支。完整现场见上一级 LOCAL_INTEGRATION_REPORT.md 和 RESUME_TASKS.md。
-
-## 第四阶段
+## 静态服务补充
 
 `start_backend.bat` 现走 `deploy.stage4.serve`，新增 `/readyz`，默认允许本地 Vite origin。新克隆可以使用仓库内 `.venv`，既有独立环境继续通过原默认位置或 `A046_PYTHON` 选择。科研同步和学习型对照入口见根 README。

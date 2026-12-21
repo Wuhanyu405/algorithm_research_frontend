@@ -57,24 +57,24 @@ def configured_model(role, mode):
     checkpoint = os.environ.get(prefix + "_PATH")
     expected = os.environ.get(prefix + "_SHA256", "")
     if not checkpoint or not Path(checkpoint).is_file():
-        raise ModelCheckpointError("成员 A 权重尚未配置。")
+        raise ModelCheckpointError("唐丹霖 权重尚未配置。")
     if not expected or file_digest_open(Path(checkpoint)) != expected.lower():
-        raise ModelCheckpointError("成员 A 权重 SHA256 尚未核验或不匹配。")
+        raise ModelCheckpointError("唐丹霖 权重 SHA256 尚未核验或不匹配。")
     if role == "formal" and not os.environ.get("A046_MODEL_REVISION"):
         raise ModelCheckpointError("正式模型须提供已审查的源码提交。")
     try:
         model = Lite(checkpoint, mode)
         metadata = model.checkpoint_metadata(role)
     except (ValueError, RuntimeError) as exc:
-        raise ModelCheckpointError(f"成员 A 权重未通过 {role} 预检。") from exc
+        raise ModelCheckpointError(f"唐丹霖 权重未通过 {role} 预检。") from exc
     return model, metadata, expected.lower()
 
 
 def diagnostic_report(model, source, destination, operation, params, role, max_seconds=8):
-    label = "成员 A Stage2 研究诊断" if role == "formal" else "成员 A Stage1 工程联调"
+    label = "唐丹霖 Stage2 研究诊断" if role == "formal" else "唐丹霖 Stage1 工程联调"
     samples = _read_wav(source)
     if len(samples) > max_seconds * SAMPLE_RATE:
-        raise ValueError(f"成员 A 模型仅支持最长 {max_seconds} 秒音频。")
+        raise ValueError(f"唐丹霖 模型仅支持最长 {max_seconds} 秒音频。")
     seed = params.get("seed", 42)
     if type(seed) is not int:
         raise ValueError("seed 须为整数。")
@@ -245,7 +245,7 @@ def create_app(allowed_origins=None):
                 source = Path(workdir) / "source.wav"
                 source.write_bytes(source_bytes)
                 if role and not diagnostic and len(_read_wav(source)) > model_seconds * SAMPLE_RATE:
-                    raise ValueError(f"成员 A 模型仅支持最长 {model_seconds} 秒音频。")
+                    raise ValueError(f"唐丹霖 模型仅支持最长 {model_seconds} 秒音频。")
                 if diagnostic:
                     destination = Path(workdir) / "watermarked.wav"
                     report, message = diagnostic_report(model, source, destination, operation, params, role, model_seconds)
@@ -299,10 +299,10 @@ def create_app(allowed_origins=None):
             return jsonify(error=str(problem)), 400
         except (ModelCheckpointError, ImportError) as problem:
             app.logger.warning("DiscreteWM Lite backend unavailable: %s", problem)
-            return jsonify(error="DiscreteWM Lite 无法运行：成员 A 正式训练权重或模型依赖/接口尚未配置或验证。"), 503
+            return jsonify(error="DiscreteWM Lite 无法运行：唐丹霖 正式训练权重或模型依赖/接口尚未配置或验证。"), 503
         except ModelContractError:
             app.logger.exception("DiscreteWM Lite backend contract failure")
-            return jsonify(error="DiscreteWM Lite 无法运行：成员 A 正式训练权重或模型依赖/接口尚未配置或验证。"), 503
+            return jsonify(error="DiscreteWM Lite 无法运行：唐丹霖 正式训练权重或模型依赖/接口尚未配置或验证。"), 503
         except OSError:
             app.logger.exception("Audio processing I/O failure")
             return jsonify(error="服务无法读写本次音频，请稍后重试。"), 500

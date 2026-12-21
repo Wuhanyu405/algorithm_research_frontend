@@ -1,5 +1,7 @@
 # A046 第三阶段实测结果
 
+> **历史记录（第三阶段实验）**：下文数据、环境和未完成事项均对应当时的实验版本。最终状态、正式权重和现行运行方式见 [根 README](../../README.md)、[最终复现指南](../FINAL_REPRODUCTION.md) 和[最终评估](../research/stage7/STAGE7_FORMAL_EVALUATION_REPORT.md)。历史 A/B 标识分别指唐丹霖、吴涵语。
+
 第三阶段六组主要配置共保存 51,836 条真实试验记录，另有机理对照和码本研究记录。本阶段在 200 段独立官方测试录音上完成一秒协议。18,400 条主协议记录包含 18,000 条嵌入后各失真条件的计划试验及 400 条无水印对照。传统 DCT-QIM 在 32 位、一秒的无失真条件下完整恢复 **47/1,000**，在 8 位条件下为 **627/1,000**。论文 32 BPS 的学习型模型结果与本组传统基线应分别引用。
 
 ## 一秒协议和正式数据
@@ -26,7 +28,7 @@
 
 无水印对照，两个长度各有 200 次包校验，均无误接收。全部为零时的非参数 bootstrap 区间会退化为零，仅反映观测样本。成功发布的无失真 WAV 平均 SNR 分别为 27.52 和 26.52 dB，平均宽带 PESQ 分别为 4.2521 和 4.3166，覆盖率见逐条件汇总。
 
-[正式逐条数据](results/paper_protocol.csv) · [主条件均值](summary/paper_mean.csv)
+正式逐条数据（历史归档路径 `results/paper_protocol.csv`，未随Git分发；按对应阶段原始归档或复现指南恢复） · [主条件均值](summary/paper_mean.csv)
 
 ## 容量、质量与工程失真
 
@@ -40,7 +42,7 @@ dev-clean/val 完整语句、随机 8 位均成功恢复时，步长从 0.20、0
 
 阶段二的总体 BPS 用总载荷除以录音总时长 407.47 秒。60 条语音各嵌入 8 位时约 1.178 bit/s，各嵌入 32 位时约 4.712 bit/s。第三阶段将“请求 BPS”“实际嵌入 BPS”和“成功恢复 BPS”分开。比如一秒 32 位主协议的无失真请求速率是 32 bit/s，而总体有效恢复率折算为 1.504 bit/s。
 
-[验证参数扫描](results/capacity_validation.csv) · [独立容量测试](results/capacity_test.csv) · [扩展宽度](results/capacity_extended.csv) · [工程失真](results/long_protocol.csv)
+验证参数扫描（历史归档路径 `results/capacity_validation.csv`，未随Git分发；按对应阶段原始归档或复现指南恢复） · 独立容量测试（历史归档路径 `results/capacity_test.csv`，未随Git分发；按对应阶段原始归档或复现指南恢复） · 扩展宽度（历史归档路径 `results/capacity_extended.csv`，未随Git分发；按对应阶段原始归档或复现指南恢复） · 工程失真（历史归档路径 `results/long_protocol.csv`，未随Git分发；按对应阶段原始归档或复现指南恢复）
 
 ## 指标与统计口径
 
@@ -61,7 +63,7 @@ dev-clean/val 完整语句、随机 8 位均成功恢复时，步长从 0.20、0
 
 20 段独立语音的头部裁剪和补零时移实验复核了分帧/包位置失步。20、40、100 ms 下，两种宽度均 0 次恢复。裁剪恰好 480 ms 时，8 位恢复 60/60，32 位为 0/57；恰好 960 ms 时为 51/60、47/57。480 和 960 ms 对应两种包各自完整循环之一，精确整周期后仍受语音能量及剩余长度影响。基线没有增加盲同步搜索。
 
-[20 dB 原始统计](diagnostics/stage2_noise_causes.json) · [投票控制数据](diagnostics/vote_ablation.csv) · [帧偏移实测](diagnostics/framing_probe.csv)
+[20 dB 原始统计](diagnostics/stage2_noise_causes.json) · 投票控制数据（历史归档路径 `diagnostics/vote_ablation.csv`，未随Git分发；按对应阶段原始归档或复现指南恢复） · [帧偏移实测](diagnostics/framing_probe.csv)
 
 ## 公开模型与独立原理研究
 
@@ -69,4 +71,4 @@ dev-clean/val 完整语句、随机 8 位均成功恢复时，步长从 0.20、0
 
 STFT 用 400 点 FFT、400 点 Hann 窗、hop 80。20 段独立语音在不改谱时，写出又读取的 PCM16 全部逐样点一致。128 中心的 MiniBatchKMeans 实验里，码字层奇偶对照均零误码，但实际 WAV 再读后，保留未遮罩原谱时，最近同奇偶策略 BER 为 22.60%，随机同奇偶为 30.63%。最近策略量化整幅后 BER 升到 29.95%，PESQ 由 3.22 降到 1.57。四种研究设置的 60 条各自没有完整恢复。因此从离散索引得到正确奇偶性，只完成了嵌入的一部分，还需要训练能跨波形合成过程恢复奇偶性的模块。
 
-[公开 WavMark 实测](results/wavmark_public.csv) · [VQ 研究实测](research/vq_rebuild.csv) · [码本拟合记录](research/fit.json) · [独立 WAV 提取日志](research/independent_extract.log)
+[公开 WavMark 实测](results/wavmark_public.csv) · [VQ 研究实测](research/vq_rebuild.csv) · [码本拟合记录](research/fit.json) · 独立 WAV 提取日志（历史归档路径 `research/independent_extract.log`，未随Git分发；按对应阶段原始归档或复现指南恢复）

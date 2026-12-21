@@ -1,5 +1,7 @@
 # 统一前端、HTTP 接口与部署
 
+> **历史记录（第一、二阶段）**：下文数据、环境和未完成事项均对应当时的实验版本。最终状态、正式权重和现行运行方式见 [根 README](../README.md)、[最终复现指南](FINAL_REPRODUCTION.md) 和[最终评估](research/stage7/STAGE7_FORMAL_EVALUATION_REPORT.md)。历史 A/B 标识分别指唐丹霖、吴涵语。
+
 课程上游的接入规范要求同步的 `multipart/form-data` HTTP POST，上传素材、方法 ID 和 JSON 格式参数，收到 1 至 20 个可访问的结果文件条目。本组代码保留上游页面与处理组件，通过一份方法 JSON、目录索引和样例完成登记。
 
 ## 本地接口

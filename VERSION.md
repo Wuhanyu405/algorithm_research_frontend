@@ -1,22 +1,22 @@
-# A046 最终提交候选 8.0.1
+# A046 最终提交版本 8.0.1
 
-按课程提交模板重写README、增加正式模型真实失败样例及HTTP参数边界校验；48项Python测试47通过、1项PESQ跳过，前端6项通过、生产构建通过。
+统一课程提交说明、权重交付与实际部署状态；按课程提交模板重写README、增加正式模型真实失败样例及HTTP参数边界校验；48项Python测试47通过、1项PESQ跳过，前端6项通过、生产构建通过。
 
 # A046 最终候选 8.0.0
 
-B Stage7 9721571d2da104d41d6aa8851eb5f0a8846c1e92 与 A 固定 3acd44666656dcbb31a2a67f042bea5dbe8c8d29；Work Stage7 正式独立评估，独立云端 CPU 模型服务。
+吴涵语 Stage7 9721571d2da104d41d6aa8851eb5f0a8846c1e92 与唐丹霖固定 3acd44666656dcbb31a2a67f042bea5dbe8c8d29；第七阶段正式独立评估，独立云端 CPU 模型服务。
 
 # A046 Stage 7 · 7.0.0
 
-Work Stage6 评估来源校验、正式 A Stage2 研究诊断及私有 SSH 云端部署。
+第六阶段评估来源校验、唐丹霖正式 Stage2 研究诊断及私有 SSH 云端部署。
 
 # A046 Stage 6 · 6.0.0
 
-基于第五阶段 52171b7777b15e1f9231f49760da1fd5e5783c88，合入 Work 第五阶段评估增量、明确 Stage1 工程联调模式与 Linux LF / Python 3.10 修复。
+基于第五阶段 52171b7777b15e1f9231f49760da1fd5e5783c88，合入第五阶段评估增量、明确 Stage1 工程联调模式与 Linux LF / Python 3.10 修复。
 
 # A046 Stage 5 · 5.0.0
 
-第五阶段保留第四阶段稳定提交 `342652506cb8f3333d2ce3bb6f1ffe1399c4b9e7`。新增网页同步恢复研究入口、成员 A 缺权重提示及 SSH 隧道发布工具。正式成员 A 训练权重待交接。
+第五阶段保留第四阶段稳定提交 `342652506cb8f3333d2ce3bb6f1ffe1399c4b9e7`。新增网页同步恢复研究入口、唐丹霖模型缺权重提示及 SSH 隧道发布工具。当时权重尚未配置，后续第七阶段已经正式接入。
 
 ## 历史版本
 
@@ -27,4 +27,4 @@ Work Stage6 评估来源校验、正式 A Stage2 研究诊断及私有 SSH 云�
 第二阶段冻结版的压缩包 SHA-256 为 `55b4645d428ca26d9434bb61b65e17f8069dd2f561edcfe577da086a4f656c7e`。独立核验通过后才从该包解压第三阶段工作目录。课程上游合同核验提交为 `bc0f3995608f42b1b225e087f8062287e32376b7`。包内 Python 源码、配置、结果及示例可通过 `FILE_MANIFEST.csv` 核对。
 
 
-Windows 本地第三阶段已整合，实际测试结果与可选依赖限制见 [Windows 验证](docs/WINDOWS_VALIDATION.md)。成员 B 分支为 `feature/baseline-system-B`，成员 A 分支为 `feature/discretewm-model-A`；本次不 push、不合并成员 A。
+Windows 本地第三阶段已整合，实际测试结果与可选依赖限制见 [Windows 验证](docs/WINDOWS_VALIDATION.md)。吴涵语分支为 `feature/baseline-system-B`，唐丹霖分支为 `feature/discretewm-model-A`。

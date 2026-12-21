@@ -1,4 +1,4 @@
-# DiscreteWM Lite：成员 A 模型、训练与联调说明
+# DiscreteWM Lite：唐丹霖模型、训练与联调说明
 
 > 对应论文：Speech Watermarking with Discrete Intermediate Representations（AAAI 2025，arXiv:2412.13917v1）。
 >
@@ -17,7 +17,7 @@
 | 课程选题登记 | 难度 9，困难；资源项不计入四维难度总分 |
 | 本次复现路径 | 原文音频信息隐藏任务，聚焦语音水印嵌入与提取；不要求 TFG 实验 |
 
-选题原表没有提供可核验的 GPU 型号、最低显存和耗时数值，并标注登记时“未运行或训练”。**该表述只代表选题登记时点，不代表当前项目进度。** 当前已完成小规模 LibriTTS 子集上的真实训练与诊断实验，但仍没有有效正式权重。
+选题原表没有提供可核验的 GPU 型号、最低显存和耗时数值，并标注登记时“未运行或训练”。**该表述只代表选题登记时点，不代表当前项目进度。** 已完成小规模 LibriTTS 子集上的真实训练与诊断实验，正式Stage2权重已选定，但没有达到稳定水印恢复效果。
 
 ### 0.2 研究背景
 
@@ -31,7 +31,7 @@
 
 本次优先复现原文的音频信息隐藏主链路：输入合法语音和水印比特串，输出带水印 WAV；随后仅凭带水印 WAV、权重和公开参数提取水印，并计算 BER。暂不将 TFG 实验、AI 生成语音检测、Z-test 或论文全部攻击场景作为必做内容。
 
-当前小规模实验使用 100 条训练音频和 12 条验证音频，没有独立 test 集。以下均为同一验证集、固定水印 `10110010`、seed 42、PCM16 写盘后重读的真实结果；SNR 为“平均值 / 最低值”，修改位保留率只统计嵌入时需要改变 Token 奇偶性的位。
+早期小规模实验使用 100 条训练音频和 12 条验证音频，没有独立 test 集。以下均为同一验证集、固定水印 `10110010`、seed 42、PCM16 写盘后重读的真实结果；SNR 为“平均值 / 最低值”，修改位保留率只统计嵌入时需要改变 Token 奇偶性的位。
 
 | 实验 | 权重步数 | BER | 完整正确样本 | 修改位保留 | SNR（dB） |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -46,7 +46,7 @@
 
 CVQ 实验在替换 Token 对照的基础上仅增加在线码字更新，回环损失保持关闭。第 200 步验证的码本使用率为 20.05%、perplexity 为 8.547，分别高于无 CVQ 对照的 5.60% 和 1.792，说明码本塌缩有所缓解；修改位保留也从 0/48 变为 9/53。但全部带水印样本仍提取为 `11111111`，BER 为 50.00%，没有完整正确样本，因此不能称为有效模型。CVQ 的结果支持继续排查 Restorer 常数输出和重建后 Token 保留问题，不支持宣称水印性能提升。
 
-第二阶段继续暂停。不同实验的总损失组成不同，不能直接用总损失跨实验判断优劣。这些数值仅用于问题定位和对照实验，不能与论文正式结果比较，也不能宣称核心方法已经成功复现。
+该早期诊断期间第二阶段暂停，后续60分钟训练见第6.1与7节。不同实验的总损失组成不同，不能直接用总损失跨实验判断优劣。这些数值仅用于问题定位和对照实验，不能与论文正式结果比较，也不能宣称核心方法已经成功复现。
 
 ### 0.4 Restorer 常数输出诊断
 
@@ -221,7 +221,7 @@ python -m discretewm_lite.diagnose_input_scale `
 
 增益为 1× 的结果已与第 0.7 节既有敏感度及全候选 JSON 逐项交叉核对一致，帧数、候选数和权重 SHA-256 也已独立核算。由于 Decoder 直接输出的必要条件没有改善，本轮**不增加 Token 缩放配置、不保存增益权重、不启动单变量重训，也不继续进行第二阶段**。这不是“模型已修复”的结论，而是排除了简单输入增益作为当前工程修补的依据。
 
-至此，本轮 A 的代码级机制排查形成闭环：合成实验证明 Decoder 具备最小可学习性；真实链路的码字覆盖、候选保留、输入尺度和 Token 增益诊断均未得到有效水印链路。后续若追求有效性能，需要回到论文第一阶段目标，使用更充分且正式划分的数据重新训练和验证，而不是继续叠加局部工程修补。当前结果仍不能宣称论文级复现或有效正式权重。
+至此，本轮 唐丹霖的代码级机制排查形成闭环：合成实验证明 Decoder 具备最小可学习性；真实链路的码字覆盖、候选保留、输入尺度和 Token 增益诊断均未得到有效水印链路。后续若追求有效性能，需要回到论文第一阶段目标，使用更充分且正式划分的数据重新训练和验证，而不是继续叠加局部工程修补。该早期诊断结果未验证论文级性能。后续正式Stage2权重的真实训练与独立评估见第6.1、7节。
 
 复现命令：
 
@@ -285,8 +285,7 @@ python -m discretewm_lite.diagnose_token_gain `
 | A09 第二阶段训练 | `train_stage2.py` | 冻结第一阶段，仅训练 Manipulator；支持验证点断点续训 |
 | A10 推理接口 | `api.py`、`infer.py` | 冻结的 `embed`/`extract` 签名，可独立 import 和跨进程运行 |
 | A11 模块与模型验证 | `discretewm_lite/tests/`、`diagnose_*.py`、`evaluate_fixed.py` | 当前 20 项自动测试通过；支持确定性验证、train/val/test 分流评估及 PCM16 写盘重读 |
-| A12 报告算法材料 | 本文 | 方法、复现差异、失败边界可整理进报告 |
-| A13 PPT 理论与算法 | 暂不交付 | 本轮不将诊断 PPT 纳入仓库；完整课程 PPT 后续与 B 的内容整合 |
+| A12 技术说明 | 本文 | 方法、复现差异及失败边界 |
 
 ## 2. 为什么这样复现
 
@@ -294,7 +293,7 @@ python -m discretewm_lite.diagnose_token_gain `
 
 论文先将语音频谱编码为离散 Token。嵌水印时，将选中帧的 Token ID 调整为与比特一致的奇偶性：bit 0 对应偶数 ID，bit 1 对应奇数 ID。解码器再把修改后的离散序列恢复为频谱，结合原始相位做 iSTFT。
 
-这样做保留的是论文的“离散中间表示 + 模运算关系”核心，而不是把 B 的传统量化奇偶性基线改名成 DiscreteWM。
+这样做保留的是论文的“离散中间表示 + 模运算关系”核心，而不是把 吴涵语的传统量化奇偶性基线改名成 DiscreteWM。
 
 ### 2.2 为什么需要 Masked Decoder
 
@@ -326,14 +325,13 @@ python -m discretewm_lite.diagnose_token_gain `
 以下命令都在 **Windows PowerShell** 中从**算法根目录**执行，也就是包含 `discretewm_lite/` 和 `configs/` 的仓库根目录。
 
 ```powershell
-# 1. 确认不在 main 上开发。
 git switch feature/discretewm-model-A
 
 # 2. 创建环境。当前固定依赖已在 Windows / Python 3.13.9 上验证。
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 3. 安装 A 的独立依赖。当前清单固定为本次 CPU 验证版本。
+# 3. 安装 唐丹霖的独立依赖。当前清单固定为本次 CPU 验证版本。
 python -m pip install -r requirements-model.txt
 
 # 4. 检查接口是否能独立导入。
@@ -348,7 +346,7 @@ $env:DISCRETEWM_DEVICE = "cpu"
 
 可选值为 `auto`、`cpu`、`cuda` 或具体 PyTorch 设备；默认 `auto`，代码没有写死 CUDA。
 
-## 5. 数据准备：与 B 的交接点
+## 5. 数据准备与统一协议
 
 A 不重复下载和划分数据。向 B 获取 `manifest.csv` 及其相对音频文件，格式如下：
 
@@ -626,7 +624,7 @@ python -m discretewm_lite.train_stage2 `
 
 第二阶段降低了验证 BER，但独立测试仍有 156/368 个错误位，且没有完整正确样本；当前主要问题仍是替换 Token 的重建保留率。完整记录见 `results/model/libritts_60min_selection.json`、两阶段目录下的训练摘要、逐条评估 JSON 和训练曲线 PNG。权重 SHA-256：第一阶段 `0ec18be530b33a4699dfae2cf062159714a5fa24dba3bd0617667824fd609f14`，第二阶段 `df42f51be7ccbcb67aa6ea80b9ae86dae6d609f399e54bf34d9adee0649e6129`。
 
-第二阶段尚未训练成功时，可交付第一阶段权重，但必须在报告中写明使用了最近同奇偶性码字替代，不得宣称已复现 Manipulator 的音质收益。
+第一阶段权重仅用于诊断；正式推理统一使用已选定的 Stage2 step5000 权重。已有证据尚不能验证论文中的 Manipulator 音质收益。
 
 原始 best 400 权重上的 200 步第二阶段诊断可用以下命令复现：
 
@@ -638,7 +636,7 @@ python -m discretewm_lite.train_stage2 `
 
 该实验的 Manipulator 验证损失和准确率已有学习迹象，但最终 BER 51.04%、修改位保留 3/50、完整正确样本 0/12，未通过水印验证，不再延长训练。详见第 0.6 节。
 
-## 8. B 可直接使用的 Python 接口
+## 8. 统一 Python 推理接口
 
 ```python
 from discretewm_lite.api import embed, extract
@@ -686,7 +684,7 @@ python -m discretewm_lite.infer extract `
 - 非空 0/1 水印、正整数 bit_length、容量和路径冲突问题：`ValueError`。
 - WAV 或权重缺失：`FileNotFoundError`。
 - 未支持的位置模式：`NotImplementedError`。
-- 权重缺失时不会回退到 B 的基线；误码本身不会抛异常。
+- 权重缺失时不会回退到 吴涵语的基线；误码本身不会抛异常。
 
 `confidence` 是选中帧 Restorer 平均二分类置信度，不表示“整段音频存在水印”的概率，也不是 AI 语音鉴伪分数。
 
@@ -721,7 +719,7 @@ python -m unittest discover -s discretewm_lite/tests -v
 - 两阶段训练、验证、权重保存、断点续训和独立嵌入/提取均跑通。
 - 输入水印 `10110010`，未充分训练模型输出 `11111111`，BER=0.5。
 - 该结果仅说明工程链路可运行，**不是有效模型结果，更不能与论文表格比较**。
-- 临时烟雾权重不提交 Git，仓库当前没有正式权重。
+- 临时工程权重不进入 Git；正式 Stage2 权重从根 README 的网盘入口单独取得。
 
 ## 11. 与原论文的差异和未完成项
 
@@ -729,32 +727,17 @@ python -m unittest discover -s discretewm_lite/tests -v
 2. 采用 Table 4/对接文档约定的 128 码字，轻量码向量维度 32；论文附录文字存在维度表述差异，需在报告中说明。
 3. 已实现可选的 CVQ 在线低使用码字更新，当前支持确定性的 closest 特征锚点；原配置仍默认使用标准 VQ，且按 DiscreteWM 论文要求不加入 CVQ 对比损失。
 4. 当前未实现多周期/多尺度判别器和对抗损失。
-5. 多分辨率 STFT 已加入；完整失真集合与批量失真评测由 B 的公共实验模块负责，A 的训练侧仅提供轻量增益/高斯噪声。
+5. 多分辨率 STFT 已加入；完整失真集合与批量失真评测由 吴涵语的公共实验模块负责，唐丹霖的训练侧仅提供轻量增益/高斯噪声。
 6. 当前没有复现 8×A100、20 万/10 万步训练，也不承诺论文的 PESQ、SNR、BER、RTF 或 150 BPS 指标。
 7. 未启用未校准的 `detect`；localized top-k 不等于水印检测。
 8. 作者公开仓库当前只有标题，未提供作者源码和权重，因此本实现是独立复现。
 
-## 12. 下一步最短路径
+## 12. 结论和研究边界
 
-1. 当前两阶段各 5000 步、独立 test 和实际 Manipulator 修改位诊断均已完成；诊断确认主要瓶颈是 Decoder 对替代 Token 的响应，而非零覆盖候选或 PCM16 量化。
+1. 最终两阶段各 5000 步、独立 test 和实际 Manipulator 修改位诊断均已完成；诊断确认主要瓶颈是 Decoder 对替代 Token 的响应，而非零覆盖候选或 PCM16 量化。
 2. 后续若继续改进，需要重新设计第一阶段训练实验，使 Decoder 在 val 上能够对替代 Token 产生可重编码的响应；不再把全候选搜索或单纯延长第二阶段作为修补方案。
 3. 只有新实验在 val 上同时改善 BER、完整正确样本和修改位保留时，才更新选定权重并重新运行独立 test。
-4. 若获得更充分的数据与计算资源，再扩展到 `data/libritts_full/` 和对应 full 配置；B 继续使用现有 `embed`/`extract` 签名，当前选定权重为 `checkpoints/libritts_60min_stage2/stage2.pt`。
-5. 汇报可使用两阶段训练曲线、数据划分表、第 6.1/7 节真实指标及第 0.11 节分环节诊断；test 结果不参与模型选择。
+4. 若获得更充分的数据与计算资源，再扩展到 `data/libritts_full/` 和对应 full 配置；统一接口采用现有 `embed`/`extract` 签名，当前选定权重为 `checkpoints/libritts_60min_stage2/stage2.pt`。
+5. 研究证据包括两阶段训练曲线、数据划分表、第 6.1/7 节真实指标及第 0.11 节分环节诊断；test 结果不参与模型选择。
 
-## 13. Git 操作：不改 main
-
-```powershell
-# 查看当前分支，应为 feature/discretewm-model-A
-git branch --show-current
-
-# 只添加 A 的范围，避免把 B 的前端或共享文件带入提交
-git add discretewm_lite configs requirements-model.txt notes/model.md results/model checkpoints/.gitkeep
-
-git commit -m "feat: implement lightweight DiscreteWM model pipeline"
-
-# 第一次推送自己的分支；不会推送 main
-git push -u origin feature/discretewm-model-A
-```
-
-共享 README、前端配置和 HTTP 服务由 B 合并。接口如需变更，先通知 B；不要直接在 `main` 上修复或提交。
+正式权重、独立冻结评估及工程运行方式见 [模型说明](../model.md)、[最终复现指南](../docs/FINAL_REPRODUCTION.md)。

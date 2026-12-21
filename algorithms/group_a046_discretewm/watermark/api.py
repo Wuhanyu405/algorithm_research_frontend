@@ -45,7 +45,7 @@ def _wav_path(value):
 
 def _load_model(checkpoint_path):
     if checkpoint_path is None:
-        raise ModelCheckpointError("discretewm_lite 尚无已交付的默认权重，请提供 checkpoint_path。")
+        raise ModelCheckpointError("discretewm_lite 未配置本地权重，请提供 checkpoint_path。")
     try:
         checkpoint = Path(checkpoint_path)
     except TypeError as exc:
