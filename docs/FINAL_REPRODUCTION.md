@@ -32,4 +32,4 @@ Linux: python3 -m venv neural-venv；安装算法 requirements.txt 后执行 neu
 
 ## 实际演示版本
 
-本地8.0.1 使用独立CPU与神经解释器，已验证18051/18052，均可用静态页面及预存WAV离线运行。云端基线7.0.0（18046→8000）、神经8.0.0（18048→8001）为已验收的独立systemd非root服务，保持loopback与严格SSH主机密钥检查。第九阶段四服务的真实结果见[最终自查](FINAL_SUBMISSION_CHECKLIST.md)。
+本地8.0.1 使用独立CPU与神经解释器，已验证18051/18052，均可用静态页面及预存WAV离线运行。云端基线7.0.0（18046→8000）、神经8.0.0（18048→8001）为已验收的独立systemd非root服务，保持loopback与严格SSH主机密钥检查。
