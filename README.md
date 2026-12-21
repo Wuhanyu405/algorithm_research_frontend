@@ -30,10 +30,10 @@
 | 8/32位 DCT-QIM 语音嵌入、独立提取 | 已完成 | [基线](algorithms/group_a046_discretewm/watermark/baseline.py)，真实PCM16 WAV回读及包校验 |
 | 失真、质量和性能分析 | 已完成（PESQ 部分环境不可用） | [实验逻辑](algorithms/group_a046_discretewm/experiments/)，噪声、压缩、裁剪等实际报告 |
 | 同步恢复扩展 | 已完成研究入口 | [粗细/致密](algorithms/group_a046_discretewm/stage4/sync_qim.py)，代表性裁剪实测；部分语音仍失败 |
-| 论文近似 Stage2 训练网络 | 部分完成 | [唐丹霖模型](discretewm_lite/)，真实权重及CPU/GPU接入；高BER，正式评估完整恢复0/360 |
+| 论文近似 Stage2 训练网络 | 部分完成 | [论文复现模型](discretewm_lite/)，真实权重及CPU/GPU接入；高BER，正式评估完整恢复0/360 |
 | 正式模型独立评估 | 已完成 | [冻结评估报告](docs/research/stage7/STAGE7_FORMAL_EVALUATION_REPORT.md)、[独立子进程](algorithms/group_a046_discretewm/experiments/stage7_independent.py) |
-| 吴涵语的 TinySpectralVQ | 离线学习型原理研究 | [训练、真实WAV及载波消融](docs/stage4/REPORT_MATERIALS.md) |
-| WavMark公开预训练模型对照 | 吴涵语的独立对照实验 | [第三阶段实测](docs/stage3/EXPERIMENT_RESULTS.md)、[第四阶段匹配比较](docs/stage4/REPORT_MATERIALS.md) |
+| TinySpectralVQ | 已完成 | [训练、真实WAV及载波消融](docs/stage4/REPORT_MATERIALS.md) |
+| WavMark公开预训练模型对照 | 已完成 | [第三阶段实测](docs/stage3/EXPERIMENT_RESULTS.md)、[第四阶段匹配比较](docs/stage4/REPORT_MATERIALS.md) |
 | 前端及华为云部署 | 已完成 | 统一表单、真实音频和JSON下载；基线和正式神经CPU各为独立服务 |
 
 论文完整效果、鲁棒性和独立水印存在性判定仍有明显限制，研究诊断展示实际运行及真实恢复状态。
@@ -87,7 +87,7 @@ Linux：
 
 [基础依赖](algorithms/group_a046_discretewm/requirements.txt) · [Windows固定依赖](algorithms/group_a046_discretewm/requirements-windows-lock.txt) · [训练依赖](requirements-model.txt) · [ECS神经CPU依赖](algorithms/group_a046_discretewm/requirements-cloud-neural.txt)。
 
-权重下载来源：[百度网盘链接](https://pan.baidu.com/s/1baxnN1IYcfoCvbxm821jiw?pwd=54iy)（提取码 `54iy`）。唐丹霖另提供完整训练材料 [A046_Handoff.zip](https://pan.baidu.com/s/1M1f7nf3b8FvM3jHlI712Mg?pwd=aab5)（提取码 `aab5`，12,303,194 字节；供方登记 ZIP SHA-256 `4a62a295951254c5547a78055bd5781d469a898967c2e97a4cd2ea96c2feef88`）。最终推理权重为 `checkpoints/libritts_60min_stage2/stage2.pt`，6,562,133 字节，SHA-256 `df42f51be7ccbcb67aa6ea80b9ae86dae6d609f399e54bf34d9adee0649e6129`；Stage2 step5000、format_version1、manipulator_trained=true，源码固定 `3acd44666656dcbb31a2a67f042bea5dbe8c8d29`。下载唐丹霖完整归档后进入其顶层目录，按原相对路径放置权重和必要配置；归档不含完整语料或完整源码。解压后先校验权重哈希。此前2-step仅为历史工程验证。网盘归档校验及独立神经环境安装、安全加载见 [最终可复现说明](docs/FINAL_REPRODUCTION.md)。Linux CPU PyTorch 官方索引 https://download.pytorch.org/whl/cpu 。
+权重下载来源：[百度网盘链接](https://pan.baidu.com/s/1baxnN1IYcfoCvbxm821jiw?pwd=54iy)（提取码 `54iy`）。完整训练材料： [A046_Handoff.zip](https://pan.baidu.com/s/1M1f7nf3b8FvM3jHlI712Mg?pwd=aab5)（提取码 `aab5`；供方登记 ZIP SHA-256 `4a62a295951254c5547a78055bd5781d469a898967c2e97a4cd2ea96c2feef88`）。最终推理权重为 `checkpoints/libritts_60min_stage2/stage2.pt`，SHA-256 `df42f51be7ccbcb67aa6ea80b9ae86dae6d609f399e54bf34d9adee0649e6129`；Stage2 step5000、format_version1、manipulator_trained=true，源码固定 `3acd44666656dcbb31a2a67f042bea5dbe8c8d29`。下载完整归档后进入其顶层目录，按原相对路径放置权重和必要配置；归档不含完整语料或完整源码。解压后先校验权重哈希。此前2-step仅为历史工程验证。网盘归档校验及独立神经环境安装、安全加载见 [最终可复现说明](docs/FINAL_REPRODUCTION.md)。Linux CPU PyTorch 官方索引 https://download.pytorch.org/whl/cpu 。
 
 ## 6. 启动与运行
 
@@ -124,7 +124,7 @@ CLI（算法目录、已激活基础环境）：
 
 ## 8. 验证与已知限制
 
-- 最终8.0.1候选本地48项Python测试47通过、1项PESQ缺依赖跳过，0失败；唐丹霖模型20项测试通过，npm test 6/6、npm run build成功。本次提交审查重新运行48项基础测试、20项唐丹霖模型测试、6项前端测试及生产构建均符合上述结果。增量验证见 [接入自查结果](docs/FINAL_SUBMISSION_CHECKLIST.md)。
+- 最终8.0.1候选本地48项Python测试47通过、1项PESQ缺依赖跳过，0失败；复现模型20项测试通过，npm test 6/6、npm run build成功。本次提交审查重新运行48项基础测试、20项唐丹霖模型测试、6项前端测试及生产构建均符合上述结果。增量验证见 [接入自查结果](docs/FINAL_SUBMISSION_CHECKLIST.md)。
 - Windows离线与真实华为云CPU基线8/32位嵌入、下载及独立回读均通过。第八阶段代表性裁剪致密同步恢复10100101（搜索约755ms），第九阶段同一预存裁剪样例恢复10100101（约442ms），其他输入无恢复保证。
 - 云端正式Stage2实际8/32位小样本BER25%/43.75%，落盘和独立CLI提取执行成功，完整恢复均失败；冻结360项实验完整恢复0/360，32位fixed/localized四条件BER49.33%/49.39%。正式模型没有独立存在性检测判决；单样本/历史对照与总体性能有区别。
 - 第九阶段核验本地8.0.1（18051/18052）、华为云基线7.0.0（18046）和神经8.0.0（18048），四服务实际8位HTTP嵌入、下载回读均执行。服务器分别运行CPU基线和独立CPU神经模型，使用非root systemd服务；神经服务最长4秒、计算并发1、CPU线程1、内存上限1600MiB；本地并发最多2。第八阶段云端神经HTTP样例8/32位约1292/267ms（首请求含加载），连接或机器变化影响耗时；无公开网页入口。接口仅在本地启动服务或已授权SSH隧道时可用。资源/取消/文件清理见第6节。
@@ -137,7 +137,7 @@ CLI（算法目录、已激活基础环境）：
 - [最终复现及部署指南](docs/FINAL_REPRODUCTION.md) · [最终论文复现矩阵](docs/research/stage7/STAGE7_FINAL_REPRODUCTION_MATRIX.md) · [正式评估报告](docs/research/stage7/STAGE7_FORMAL_EVALUATION_REPORT.md) · [独立评估增量说明](docs/research/stage7/README_STAGE7_DELTA.md) · [本组最终接入自查](docs/FINAL_SUBMISSION_CHECKLIST.md)
 - [老师算法提交指南](docs/算法提交指南.md) · [小组README模板](docs/小组README模板.md) · [接入规范](docs/算法接入规范.md) · [自查清单](docs/接入自查清单.md) · [使用说明](docs/使用说明.md) · [PR模板](.github/pull_request_template.md) · [贡献说明](CONTRIBUTING.md)
 - [项目历史状态](PROJECT_STATUS.md) · [历史复现矩阵](PAPER_REPRODUCTION_MATRIX.md) · [版本](VERSION.md) · [第四阶段归档合并说明](MERGE_STAGE4.md) · [第四阶段历史入口](STAGE4_README.md)
-- [唐丹霖模型说明](model.md) · [模型训练与诊断笔记](notes/model.md) · [训练配置](configs/) · [训练数据划分与环境](docs/model-data-provenance/README.md) · [模型源代码](discretewm_lite/) · [基线算法代码](algorithms/group_a046_discretewm/) · [方法样例目录](public/samples/group_a046_discretewm/)
+- [模型说明](model.md) · [模型训练与诊断笔记](notes/model.md) · [训练配置](configs/) · [训练数据划分与环境](docs/model-data-provenance/README.md) · [模型源代码](discretewm_lite/) · [基线算法代码](algorithms/group_a046_discretewm/) · [方法样例目录](public/samples/group_a046_discretewm/)
 
 ### 运行、实验与历史阶段
 
@@ -152,4 +152,4 @@ CLI（算法目录、已激活基础环境）：
 ### 冻结证据与可复现脚本
 
 - [冻结最终汇总CSV](docs/research/stage7/STAGE7_FINAL_RESULTS.csv) · [360项独立试验CSV](docs/research/stage7/STAGE7_INDEPENDENT_TRIALS.csv) · [比较图](docs/research/stage7/STAGE7_MATCHED_COMPARISON.png) · [正式运行日志](docs/research/stage7/STAGE7_RUN.log) · [文件哈希清单](docs/research/stage7/STAGE7_DELTA_FILES.csv)
-- [独立子进程工作日志与审计](docs/research/stage7/evidence/) · [原始绘图和评估脚本](docs/research/stage7/scripts/) · [唐丹霖训练曲线](docs/research/stage7/supplier_curves/) · [数据恢复脚本](algorithms/group_a046_discretewm/restore_frozen_libritts.py)。
+- [独立子进程工作日志与审计](docs/research/stage7/evidence/) · [原始绘图和评估脚本](docs/research/stage7/scripts/) · [模型训练曲线](docs/research/stage7/supplier_curves/) · [数据恢复脚本](algorithms/group_a046_discretewm/restore_frozen_libritts.py)。
