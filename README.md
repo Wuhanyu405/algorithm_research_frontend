@@ -84,7 +84,7 @@ Linux：
 
 [基础依赖](algorithms/group_a046_discretewm/requirements.txt) · [Windows固定依赖](algorithms/group_a046_discretewm/requirements-windows-lock.txt) · [训练依赖](requirements-model.txt) · [ECS神经CPU依赖](algorithms/group_a046_discretewm/requirements-cloud-neural.txt)。
 
-权重下载来源：[百度网盘链接]()独立神经环境安装及安全加载见 [最终可复现说明](docs/FINAL_REPRODUCTION.md)。Linux CPU PyTorch 官方索引 https://download.pytorch.org/whl/cpu 。
+权重下载来源：[百度网盘链接](https://pan.baidu.com/s/1baxnN1IYcfoCvbxm821jiw?pwd=54iy)独立神经环境安装及安全加载见 [最终可复现说明](docs/FINAL_REPRODUCTION.md)。Linux CPU PyTorch 官方索引 https://download.pytorch.org/whl/cpu 。
 
 ## 6. 启动与运行
 
