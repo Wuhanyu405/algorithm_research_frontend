@@ -134,17 +134,17 @@ CLI（算法目录、已激活基础环境）：
 
 ### 最终与提交规范
 
-- [最终复现及部署指南](docs/FINAL_REPRODUCTION.md) · [最终论文复现矩阵](docs/research/stage7/STAGE7_FINAL_REPRODUCTION_MATRIX.md) · [正式评估报告](docs/research/stage7/STAGE7_FORMAL_EVALUATION_REPORT.md) · [独立评估增量说明](docs/research/stage7/README_STAGE7_DELTA.md) · [本组最终接入自查](docs/FINAL_SUBMISSION_CHECKLIST.md)
-- [老师算法提交指南](docs/算法提交指南.md) · [小组README模板](docs/小组README模板.md) · [接入规范](docs/算法接入规范.md) · [自查清单](docs/接入自查清单.md) · [使用说明](docs/使用说明.md) · [PR模板](.github/pull_request_template.md) · [贡献说明](CONTRIBUTING.md)
+- [最终复现及部署指南](docs/FINAL_REPRODUCTION.md) · [最终论文复现矩阵](docs/research/stage7/STAGE7_FINAL_REPRODUCTION_MATRIX.md) · [正式评估报告](docs/research/stage7/STAGE7_FORMAL_EVALUATION_REPORT.md) · [独立评估增量说明](docs/research/stage7/README_STAGE7_DELTA.md)
+- [接入规范](docs/算法接入规范.md) · [使用说明](docs/使用说明.md) · [贡献说明](CONTRIBUTING.md)
 - [项目历史状态](PROJECT_STATUS.md) · [历史复现矩阵](PAPER_REPRODUCTION_MATRIX.md) · [版本](VERSION.md) · [第四阶段归档合并说明](MERGE_STAGE4.md) · [第四阶段历史入口](STAGE4_README.md)
 - [模型说明](model.md) · [模型训练与诊断笔记](notes/model.md) · [训练配置](configs/) · [训练数据划分与环境](docs/model-data-provenance/README.md) · [模型源代码](discretewm_lite/) · [基线算法代码](algorithms/group_a046_discretewm/) · [方法样例目录](public/samples/group_a046_discretewm/)
 
 ### 运行、实验与历史阶段
 
 - [Windows快速入门](docs/WINDOWS_QUICKSTART.md) · [Windows实测](docs/WINDOWS_VALIDATION.md) · [音频署名](docs/audio-sources.md) · [LibriTTS署名](docs/libritts-attribution.md) · [历史实验](docs/experiments.md) · [集成记录](docs/integration.md)
-- [第二阶段进度](docs/A046_progress_stage2.md) · [统一接口协议](docs/stage2/interface.md)
+- [第二阶段进度](docs/A046_progress_stage2.md) 
 - [第三阶段部署](docs/stage3/DEPLOYMENT.md) · [第三阶段实验](docs/stage3/EXPERIMENT_RESULTS.md) · [第三阶段交接](docs/stage3/MEMBER_A_HANDOFF.md) · [第三阶段数据来源](docs/stage3/data-provenance/README.md)
-- [第四阶段部署](docs/stage4/DEPLOYMENT.md) · [第四阶段交接](docs/stage4/MEMBER_A_HANDOFF.md) · [论文模块](docs/stage4/PAPER_MODULES.md) · [第四阶段报告](docs/stage4/REPORT_MATERIALS.md) · [第四阶段Windows实测](docs/stage4/WINDOWS_VALIDATION.md) · [第四阶段数据来源](docs/stage4/data-provenance/README.md)
+- [第四阶段部署](docs/stage4/DEPLOYMENT.md) · [第四阶段交接](docs/stage4/MEMBER_A_HANDOFF.md) · [第四阶段报告](docs/stage4/REPORT_MATERIALS.md) · [第四阶段Windows实测](docs/stage4/WINDOWS_VALIDATION.md) · [第四阶段数据来源](docs/stage4/data-provenance/README.md)
 - [第五阶段演示](docs/stage5/DEMO.md)
 - [第六阶段模型与部署](docs/stage6/MODEL_AND_DEPLOY.md)
 - [第七阶段部署](docs/stage7/DEPLOY.md)
