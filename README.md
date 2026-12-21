@@ -18,7 +18,7 @@
 
 DiscreteWM 两阶段训练权重、配置、日志、训练曲线和评估结果已上传至百度网盘：
 
-- 下载链接：[A046_MemberA_Handoff_20261219.zip](https://pan.baidu.com/s/1M1f7nf3b8FvM3jHlI712Mg?pwd=aab5)
+- 下载链接：[A046_Handoff.zip](https://pan.baidu.com/s/1M1f7nf3b8FvM3jHlI712Mg?pwd=aab5)
 - 提取码：`aab5`
 - 有效期：永久有效
 - 文件大小：12,303,194 字节（网盘显示 11.7M）
